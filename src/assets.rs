@@ -29,7 +29,7 @@ pub const DEFAULT_THEME: &str = "base16-ocean.dark";
 
 const SYNTAX_EXTENSION: &str = "sublime-syntax";
 const THEME_EXTENSION: &str = "tmTheme";
-const CACHE_FILE: &str = "syntaxes.bin";
+const CACHE_FILE_NAME: &str = "syntaxes.bin";
 
 /// The syntaxes of two-face with the fixes from `build.rs`.
 const BUNDLED_SYNTAXES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/syntaxes.bin"));
@@ -111,7 +111,7 @@ pub fn theme_dir(dirs: &Dirs) -> Option<PathBuf> {
 }
 
 fn cache_path(dirs: &Dirs) -> Option<PathBuf> {
-    Some(dirs.cache.as_ref()?.join(CACHE_FILE))
+    Some(dirs.cache.as_ref()?.join(CACHE_FILE_NAME))
 }
 
 fn syntax_files(dirs: &Dirs, report: &mut impl FnMut(Warning)) -> Vec<PathBuf> {

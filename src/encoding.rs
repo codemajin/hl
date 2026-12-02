@@ -6,7 +6,7 @@ pub const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
 const UTF32LE_BOM: &[u8] = b"\xFF\xFE\x00\x00";
 
 /// How many bytes `Utf16Decoder` reads from the inner reader at a time.
-const CHUNK: usize = 64 * 1024;
+const CHUNK_BYTES: usize = 64 * 1024;
 
 /// The byte order of UTF-16.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,7 +97,7 @@ impl<R: Read> Read for Utf16Decoder<R> {
             self.out.clear();
             self.pos = 0;
             let start = self.raw.len();
-            self.raw.resize(start + CHUNK, 0);
+            self.raw.resize(start + CHUNK_BYTES, 0);
             let n = match self.inner.read(&mut self.raw[start..]) {
                 Ok(n) => n,
                 Err(e) => {

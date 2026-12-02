@@ -18,10 +18,10 @@ use crate::{
 /// How many leading bytes are read before deciding how to print an input:
 /// whether it starts with a UTF-16 BOM, whether it is binary or not UTF-8,
 /// and what its first line (a shebang) is.
-const PEEK_LEN: usize = 8 * 1024;
+const PEEK_BYTES: usize = 8 * 1024;
 
 /// The size of the buffer each input is read through.
-const BUF_LEN: usize = 64 * 1024;
+const READ_BUF_BYTES: usize = 64 * 1024;
 
 /// A problem with one input that does not stop `print_all`, passed to the
 /// caller to show.
@@ -58,7 +58,7 @@ pub fn print_all<'p, W: Write>(
     let mut input_failed = false;
     for input in inputs {
         let result = open(input).and_then(|source| {
-            let mut reader = BufReader::with_capacity(BUF_LEN, source.source);
+            let mut reader = BufReader::with_capacity(READ_BUF_BYTES, source.source);
             // A file that cannot be opened gets no header, like with `head`,
             // nor does one that opens but cannot be read, like a directory.
             reader.fill_buf()?;
@@ -229,10 +229,10 @@ impl Printer {
         }
         // A pipe may return only a few bytes per read, so the head is read in
         // full before anything is decided from it.
-        let mut head = Vec::with_capacity(PEEK_LEN);
+        let mut head = Vec::with_capacity(PEEK_BYTES);
         reader
             .by_ref()
-            .take(PEEK_LEN as u64)
+            .take(PEEK_BYTES as u64)
             .read_to_end(&mut head)?;
         let utf16 = utf16_bom(&head);
         let binary = utf16.is_none() && (head.contains(&0) || !is_utf8_prefix(&head));
@@ -356,8 +356,8 @@ mod tests {
             forced: None,
             vis: Visibility::default(),
             limits: Limits {
-                max_size: None,
-                max_line: None,
+                max_input_bytes: None,
+                max_line_bytes: None,
             },
             strip: false,
         }
@@ -701,7 +701,7 @@ mod tests {
 
     #[test]
     fn copies_input_with_a_nul_in_the_first_8_kb() {
-        for at in [0, PEEK_LEN - 1] {
+        for at in [0, PEEK_BYTES - 1] {
             let bytes = padded(at, b"\0");
             assert_eq!(
                 print(&colored(), &bytes, "a.rs", false),
@@ -719,7 +719,7 @@ mod tests {
 
     #[test]
     fn highlights_input_with_a_nul_past_the_first_8_kb() {
-        let bytes = padded(PEEK_LEN, b"\0");
+        let bytes = padded(PEEK_BYTES, b"\0");
         let out = print(&colored(), &bytes, "a.rs", false);
         assert!(has_escape(&out));
         assert_eq!(strip_ansi(&out), bytes);
@@ -727,7 +727,7 @@ mod tests {
 
     #[test]
     fn copies_input_that_is_not_utf8_in_the_first_8_kb() {
-        for at in [0, PEEK_LEN - 1] {
+        for at in [0, PEEK_BYTES - 1] {
             let bytes = padded(at, b"\xff");
             assert_eq!(
                 print(&colored(), &bytes, "a.rs", false),
@@ -740,7 +740,7 @@ mod tests {
     #[test]
     fn highlights_input_with_a_character_cut_off_by_the_first_8_kb() {
         // "日" takes 3 bytes, so the first 8 KB end after 2 of them.
-        let bytes = padded(PEEK_LEN - 2, "日".as_bytes());
+        let bytes = padded(PEEK_BYTES - 2, "日".as_bytes());
         let out = print(&colored(), &bytes, "a.rs", false);
         assert!(has_escape(&out));
         assert_eq!(strip_ansi(&out), bytes);

@@ -108,7 +108,7 @@ fn keeps_utf8_bom_and_detects_the_shebang_after_it() {
 }
 
 /// How many leading bytes `hl` looks at to tell binary and invalid UTF-8.
-const PEEK_LEN: usize = 8 * 1024;
+const PEEK_BYTES: usize = 8 * 1024;
 
 /// A Rust file whose first `offset` bytes are lines of `x`, followed by
 /// `tail` and another line.
@@ -132,14 +132,14 @@ fn colored_file(content: &[u8]) -> Vec<u8> {
 #[test]
 fn treats_a_nul_in_the_first_8_kb_as_binary() {
     // The NUL is the last byte of the first 8 KB.
-    let content = padded(PEEK_LEN - 1, b"\0");
+    let content = padded(PEEK_BYTES - 1, b"\0");
     assert_eq!(colored_file(&content), content);
 }
 
 #[test]
 fn highlights_a_nul_past_the_first_8_kb() {
     // The NUL is the first byte after the first 8 KB.
-    let content = padded(PEEK_LEN, b"\0");
+    let content = padded(PEEK_BYTES, b"\0");
     let out = colored_file(&content);
     assert!(has_escape(&out));
     assert_eq!(strip_ansi(&out), content);
@@ -148,7 +148,7 @@ fn highlights_a_nul_past_the_first_8_kb() {
 #[test]
 fn highlights_a_character_cut_off_by_the_first_8_kb() {
     // "日" takes 3 bytes, the first 2 of them in the first 8 KB.
-    let content = padded(PEEK_LEN - 2, "日".as_bytes());
+    let content = padded(PEEK_BYTES - 2, "日".as_bytes());
     let out = colored_file(&content);
     assert!(has_escape(&out));
     assert_eq!(strip_ansi(&out), content);

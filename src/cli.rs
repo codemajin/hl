@@ -639,8 +639,8 @@ impl Args {
     /// The highlighting limits, with 0 meaning no limit.
     pub fn limits(&self) -> Limits {
         Limits {
-            max_size: (self.max_size > 0).then_some(self.max_size),
-            max_line: (self.max_line_length > 0).then_some(self.max_line_length),
+            max_input_bytes: (self.max_size > 0).then_some(self.max_size),
+            max_line_bytes: (self.max_line_length > 0).then_some(self.max_line_length),
         }
     }
 }
@@ -697,22 +697,22 @@ fn parse_range(s: &str) -> Result<LineRange, String> {
         Ok(n) => Ok(n),
         Err(_) => Err(invalid()),
     };
-    let (start, end) = match s.split_once(':') {
+    let (first, last) = match s.split_once(':') {
         Some(("", "")) => return Err(invalid()),
         Some(bounds) => bounds,
         None if s.is_empty() => return Err(invalid()),
         None => (s, s),
     };
-    let start = if start.is_empty() { 1 } else { line(start)? };
-    let end = if end.is_empty() {
+    let first = if first.is_empty() { 1 } else { line(first)? };
+    let last = if last.is_empty() {
         None
     } else {
-        Some(line(end)?)
+        Some(line(last)?)
     };
-    if end.is_some_and(|end| end < start) {
+    if last.is_some_and(|last| last < first) {
         return Err(format!("'{s}' ends before it starts"));
     }
-    Ok(LineRange { start, end })
+    Ok(LineRange { first, last })
 }
 
 #[cfg(test)]
@@ -833,7 +833,11 @@ mod tests {
         let check = |config: Option<&Config>, env: &[_], argv: &[_], size, depth| {
             let (parsed, warnings) = parse(config, env, argv).unwrap();
             assert_eq!(warnings, Vec::<String>::new());
-            assert_eq!(parsed.limits().max_size, Some(size), "{env:?} {argv:?}");
+            assert_eq!(
+                parsed.limits().max_input_bytes,
+                Some(size),
+                "{env:?} {argv:?}"
+            );
             assert_eq!(parsed.color_depth, depth, "{env:?} {argv:?}");
         };
         check(Some(&config), &env, &argv, 3 << 10, ColorDepth::Auto);
@@ -874,7 +878,7 @@ mod tests {
     #[test]
     fn env_value_replaced_by_the_command_line_is_not_checked() {
         let args = args_in(&[("HL_MAX_SIZE", "abc")], &["--max-size", "1K"]);
-        assert_eq!(args.limits().max_size, Some(1 << 10));
+        assert_eq!(args.limits().max_input_bytes, Some(1 << 10));
     }
 
     /// The variables are checked in the order of the options, and the first
@@ -1020,12 +1024,12 @@ mod tests {
             ranges,
             [
                 LineRange {
-                    start: 3,
-                    end: Some(3),
+                    first: 3,
+                    last: Some(3),
                 },
                 LineRange {
-                    start: 5,
-                    end: Some(6),
+                    first: 5,
+                    last: Some(6),
                 },
             ]
         );
@@ -1085,7 +1089,7 @@ mod tests {
         ] {
             let (args, warnings) = parse_config(&config(entry), &[]);
             assert_eq!(warnings, [warning], "{entry}");
-            assert_eq!(args.limits().max_size, Some(512 << 10), "{entry}");
+            assert_eq!(args.limits().max_input_bytes, Some(512 << 10), "{entry}");
         }
     }
 
@@ -1320,7 +1324,7 @@ mod tests {
     fn parses_line_ranges() {
         use Expect::{Error, Value};
         const START_AT_1: &str = "line numbers start at 1";
-        let range = |start, end| Value(LineRange { start, end });
+        let range = |first, last| Value(LineRange { first, last });
         check(
             parse_range,
             &[
@@ -1384,9 +1388,9 @@ mod tests {
             s in "[0-9+: -]{0,12}|[0-9]{0,21}:[0-9]{0,21}",
         ) {
             if let Ok(range) = parse_range(&s) {
-                let LineRange { start, end } = range;
-                prop_assert!(start >= 1, "{:?} -> {:?}", s, range);
-                prop_assert!(end.is_none_or(|end| end >= start), "{:?} -> {:?}", s, range);
+                let LineRange { first, last } = range;
+                prop_assert!(first >= 1, "{:?} -> {:?}", s, range);
+                prop_assert!(last.is_none_or(|last| last >= first), "{:?} -> {:?}", s, range);
             }
         }
     }

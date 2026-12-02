@@ -28,14 +28,14 @@ impl Visibility {
 /// The lines of each input to print (`--line-range`), 1-based and inclusive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LineRange {
-    pub start: u64,
+    pub first: u64,
     /// `None` runs to the end of the input.
-    pub end: Option<u64>,
+    pub last: Option<u64>,
 }
 
 impl LineRange {
     fn contains(self, line: u64) -> bool {
-        line >= self.start && self.end.is_none_or(|end| line <= end)
+        line >= self.first && self.last.is_none_or(|last| line <= last)
     }
 }
 
@@ -117,12 +117,14 @@ impl LineState {
     /// it does not need to be read.
     pub fn is_done(&self) -> bool {
         self.cursor == Cursor::LineStart
-            && self.range_end().is_some_and(|end| self.input_line >= end)
+            && self
+                .range_last()
+                .is_some_and(|last| self.input_line >= last)
     }
 
     /// The last line of each input to print, if the line range has an end.
-    pub fn range_end(&self) -> Option<u64> {
-        self.range.and_then(|r| r.end)
+    pub fn range_last(&self) -> Option<u64> {
+        self.range.and_then(|r| r.last)
     }
 
     /// Called before each input. With a line range, ends a line left
@@ -246,7 +248,7 @@ impl LineState {
 
 /// The most bytes `write_plain` reads into memory at once. Longer lines
 /// are handled in chunks, so memory does not grow with the line length.
-const CHUNK: usize = 64 * 1024;
+const CHUNK_BYTES: usize = 64 * 1024;
 
 /// Copies `reader` without highlighting, applying numbering, squeezing, the
 /// line range and `cat -v` style notation as requested.
@@ -256,7 +258,7 @@ pub fn write_plain(
     lines: &mut LineState,
     vis: Visibility,
 ) -> io::Result<()> {
-    write_plain_chunked(reader, out, lines, vis, CHUNK)
+    write_plain_chunked(reader, out, lines, vis, CHUNK_BYTES)
 }
 
 fn write_plain_chunked(
@@ -264,7 +266,7 @@ fn write_plain_chunked(
     out: &mut impl Write,
     lines: &mut LineState,
     vis: Visibility,
-    limit: usize,
+    max_bytes: usize,
 ) -> io::Result<()> {
     if lines.is_passthrough() && !vis.any() {
         return copy_through(reader, out, lines);
@@ -275,7 +277,7 @@ fn write_plain_chunked(
             return Ok(());
         }
         buf.clear();
-        if read_chunk(reader, &mut buf, limit)? == 0 {
+        if read_chunk(reader, &mut buf, max_bytes)? == 0 {
             return lines.end_input(out);
         }
         if !lines.enter_chunk(&buf, out)? {
@@ -316,15 +318,15 @@ fn copy_through(
 }
 
 /// Reads up to and including the next newline like `read_until(b'\n')`, but
-/// stops after `limit` bytes. A CRLF is not split: when the chunk would end
+/// reads at most `max_bytes`. A CRLF is not split: when the chunk would end
 /// between `\r` and `\n`, the `\n` is taken too, so `-E` still sees the
 /// line ending as a whole. Returns the number of bytes read.
-fn read_chunk(reader: &mut impl BufRead, buf: &mut Vec<u8>, limit: usize) -> io::Result<usize> {
-    debug_assert!(limit > 0, "a zero limit reads nothing");
+fn read_chunk(reader: &mut impl BufRead, buf: &mut Vec<u8>, max_bytes: usize) -> io::Result<usize> {
+    debug_assert!(max_bytes > 0, "a zero max_bytes reads nothing");
     let mut read = 0;
-    while read < limit {
+    while read < max_bytes {
         let (n, newline) = with_filled_buf(reader, |available| {
-            let room = &available[..available.len().min(limit - read)];
+            let room = &available[..available.len().min(max_bytes - read)];
             let (n, newline) = match room.iter().position(|&b| b == b'\n') {
                 Some(i) => (i + 1, true),
                 None => (room.len(), false),
@@ -497,8 +499,8 @@ mod tests {
     #[test]
     fn stops_reading_after_the_line_range() {
         let range = LineRange {
-            start: 2,
-            end: Some(3),
+            first: 2,
+            last: Some(3),
         };
         let mut lines = numbered(Numbering::All, Some(range));
         let mut reader = Cursor::new(&b"a\nb\nc\nd\n"[..]);
@@ -511,8 +513,8 @@ mod tests {
     #[test]
     fn prints_an_open_line_range_to_the_end() {
         let range = LineRange {
-            start: 3,
-            end: None,
+            first: 3,
+            last: None,
         };
         let mut lines = numbered(Numbering::All, Some(range));
         assert_eq!(
@@ -539,8 +541,8 @@ mod tests {
 
     fn line(n: u64) -> LineRange {
         LineRange {
-            start: n,
-            end: Some(n),
+            first: n,
+            last: Some(n),
         }
     }
 
@@ -598,12 +600,12 @@ mod tests {
     #[test]
     fn does_not_highlight_skipped_or_squeezed_lines() {
         let range = LineRange {
-            start: 2,
-            end: None,
+            first: 2,
+            last: None,
         };
         let squeezed = LineRange {
-            start: 3,
-            end: Some(4),
+            first: 3,
+            last: Some(4),
         };
         let mut lines = LineState::new(Numbering::None, true, Some(range))
             .with_highlight(highlight(&[line(1), squeezed]));
@@ -649,18 +651,23 @@ mod tests {
             ..Visibility::default()
         };
         let modes = [
-            ("passthrough", Numbering::None, Visibility::default(), CHUNK),
-            ("-n", Numbering::All, Visibility::default(), CHUNK),
-            ("-E", Numbering::None, ends, CHUNK),
+            (
+                "passthrough",
+                Numbering::None,
+                Visibility::default(),
+                CHUNK_BYTES,
+            ),
+            ("-n", Numbering::All, Visibility::default(), CHUNK_BYTES),
+            ("-E", Numbering::None, ends, CHUNK_BYTES),
             ("-E in chunks of 4", Numbering::None, ends, 4),
         ];
-        for (name, numbering, vis, limit) in modes {
+        for (name, numbering, vis, max_bytes) in modes {
             let run = |reader: Chunked| {
                 let mut out = Vec::new();
                 let mut lines = numbered(numbering, None);
                 // One byte per read, so each `fill_buf` is one read of `Chunked`.
                 let mut reader = BufReader::new(reader);
-                write_plain_chunked(&mut reader, &mut out, &mut lines, vis, limit).map(|()| out)
+                write_plain_chunked(&mut reader, &mut out, &mut lines, vis, max_bytes).map(|()| out)
             };
             let expected = run(Chunked::one_byte(INPUT)).unwrap();
             // The last read is the one at the end of the input.
@@ -771,9 +778,9 @@ mod tests {
         let mut lines = numbered(Numbering::None, None);
         assert_eq!(plain(b"a\r\nb", &mut lines, vis), b"a^M$\nb");
     }
-    fn chunked(input: &[u8], lines: &mut LineState, vis: Visibility, limit: usize) -> Vec<u8> {
+    fn chunked(input: &[u8], lines: &mut LineState, vis: Visibility, max_bytes: usize) -> Vec<u8> {
         let mut out = Vec::new();
-        write_plain_chunked(&mut Cursor::new(input), &mut out, lines, vis, limit).unwrap();
+        write_plain_chunked(&mut Cursor::new(input), &mut out, lines, vis, max_bytes).unwrap();
         out
     }
 
@@ -781,11 +788,11 @@ mod tests {
     /// output as reading each line at once.
     fn assert_same_in_chunks(input: &[u8], new_lines: impl Fn() -> LineState, vis: Visibility) {
         let whole = chunked(input, &mut new_lines(), vis, usize::MAX);
-        for limit in 1..=5 {
+        for max_bytes in 1..=5 {
             assert_eq!(
-                chunked(input, &mut new_lines(), vis, limit),
+                chunked(input, &mut new_lines(), vis, max_bytes),
                 whole,
-                "chunks of {limit} bytes"
+                "chunks of {max_bytes} bytes"
             );
         }
     }
@@ -853,8 +860,8 @@ mod tests {
     #[test]
     fn applies_the_line_range_to_long_lines_read_in_chunks() {
         let range = LineRange {
-            start: 2,
-            end: Some(5),
+            first: 2,
+            last: Some(5),
         };
         assert_same_in_chunks(
             LONG_LINES,
@@ -897,16 +904,16 @@ mod tests {
         }
     }
 
-    /// A huge line without a newline is read `CHUNK` bytes at a time, not
+    /// A huge line without a newline is read `CHUNK_BYTES` at a time, not
     /// all at once, so memory does not grow with the line (issue 024).
     #[test]
     fn holds_at_most_a_chunk_of_a_huge_line() {
-        let input = vec![b'x'; 4 * CHUNK + 1];
+        let input = vec![b'x'; 4 * CHUNK_BYTES + 1];
         let mut reader = Cursor::new(&input[..]);
         let mut out = LargestWrite::default();
         let mut lines = numbered(Numbering::All, None);
         write_plain(&mut reader, &mut out, &mut lines, Visibility::default()).unwrap();
-        assert_eq!(out.largest, CHUNK);
+        assert_eq!(out.largest, CHUNK_BYTES);
         let mut expected = b"     1\t".to_vec();
         expected.extend_from_slice(&input);
         assert!(out.written == expected, "output differs");
@@ -915,12 +922,15 @@ mod tests {
         let mut sizes = Vec::new();
         loop {
             let mut buf = Vec::new();
-            match read_chunk(&mut reader, &mut buf, CHUNK).unwrap() {
+            match read_chunk(&mut reader, &mut buf, CHUNK_BYTES).unwrap() {
                 0 => break,
                 n => sizes.push(n),
             }
         }
-        assert_eq!(sizes, [CHUNK, CHUNK, CHUNK, CHUNK, 1]);
+        assert_eq!(
+            sizes,
+            [CHUNK_BYTES, CHUNK_BYTES, CHUNK_BYTES, CHUNK_BYTES, 1]
+        );
     }
 
     #[test]

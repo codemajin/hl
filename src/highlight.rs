@@ -88,14 +88,14 @@ const STALL_TIMEOUT: Duration = Duration::from_secs(3);
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     /// Total bytes of one input.
-    pub max_size: Option<u64>,
+    pub max_input_bytes: Option<u64>,
     /// Bytes of one line, excluding the newline.
-    pub max_line: Option<u64>,
+    pub max_line_bytes: Option<u64>,
 }
 
 impl Limits {
     pub fn exceeds_size(self, len: u64) -> bool {
-        self.max_size.is_some_and(|max| len > max)
+        self.max_input_bytes.is_some_and(|max| len > max)
     }
 }
 
@@ -263,8 +263,8 @@ impl Highlighter {
     /// The lines are read and printed here, and highlighted on another
     /// thread a few batches ahead (see `worker::Pipeline`).
     ///
-    /// Once the input exceeds `limits.max_size` or a line exceeds
-    /// `limits.max_line`, the rest is copied as is: syntect's state carries
+    /// Once the input exceeds `limits.max_input_bytes` or a line exceeds
+    /// `limits.max_line_bytes`, the rest is copied as is: syntect's state carries
     /// over between lines, so highlighting cannot resume after a skipped line.
     /// A line that is not valid UTF-8 switches to plain output the same way,
     /// and so does an error in the syntax or a line that takes longer than
@@ -282,8 +282,8 @@ impl Highlighter {
         let theme = Arc::clone(&self.theme);
         let worker = Worker::spawn(syntax, theme, self.depth, self.stall_timeout)?;
         let mut pipeline = Pipeline::new(worker, on_give_up, &self.stalled);
-        let max_line = limits.max_line.unwrap_or(u64::MAX);
-        let range_end = lines.range_end();
+        let max_line_bytes = limits.max_line_bytes.unwrap_or(u64::MAX);
+        let range_last = lines.range_last();
         let mut total: u64 = 0;
         // Whole lines read from this input. The lines wait in the pipeline
         // before they are printed, so `lines.is_done()` comes too late to
@@ -294,13 +294,13 @@ impl Highlighter {
                 return Ok(());
             }
             let mut buf = Vec::new();
-            let n = if range_end.is_some_and(|end| read_lines >= end) {
+            let n = if range_last.is_some_and(|last| read_lines >= last) {
                 0
             } else {
                 // Reading at most one byte past the limit keeps a huge line out of memory.
                 reader
                     .by_ref()
-                    .take(max_line.saturating_add(1))
+                    .take(max_line_bytes.saturating_add(1))
                     .read_until(b'\n', &mut buf)?
             };
             if n == 0 {
@@ -312,7 +312,7 @@ impl Highlighter {
             let n = u64::try_from(n).expect("a line read into memory fits in u64");
             total += n;
             read_lines += u64::from(buf.ends_with(b"\n"));
-            let too_long = !buf.ends_with(b"\n") && n > max_line;
+            let too_long = !buf.ends_with(b"\n") && n > max_line_bytes;
             // Input that is not UTF-8 (Shift_JIS, ...) is copied unchanged
             // rather than replacing its bytes with U+FFFD.
             let text = std::str::from_utf8(&buf).ok();
@@ -558,9 +558,9 @@ mod tests {
 
     #[test]
     fn size_limit_is_exclusive() {
-        let limits = |max_size| Limits {
-            max_size,
-            max_line: None,
+        let limits = |max_input_bytes| Limits {
+            max_input_bytes,
+            max_line_bytes: None,
         };
         assert!(!limits(None).exceeds_size(u64::MAX));
         assert!(!limits(Some(10)).exceeds_size(10));
@@ -568,8 +568,8 @@ mod tests {
     }
 
     const NO_LIMITS: Limits = Limits {
-        max_size: None,
-        max_line: None,
+        max_input_bytes: None,
+        max_line_bytes: None,
     };
 
     /// Highlights `input` as plain text.
@@ -641,8 +641,8 @@ mod tests {
     #[test]
     fn prints_only_the_line_range() {
         let range = LineRange {
-            start: 2,
-            end: Some(2),
+            first: 2,
+            last: Some(2),
         };
         let mut lines = LineState::new(Numbering::All, false, Some(range));
         let out = write(b"a\nb\nc\n", &mut lines, NO_LIMITS, Depth::TrueColor);
@@ -652,8 +652,8 @@ mod tests {
     #[test]
     fn stops_reading_after_the_line_range() {
         let range = LineRange {
-            start: 1,
-            end: Some(2),
+            first: 1,
+            last: Some(2),
         };
         let mut lines = LineState::new(Numbering::None, false, Some(range));
         let syntaxes = bundled();
@@ -673,16 +673,16 @@ mod tests {
         assert_eq!(reader.position(), 4, "read past the range");
     }
 
-    fn max_line(max: u64) -> Limits {
+    fn max_line_bytes(max: u64) -> Limits {
         Limits {
-            max_size: None,
-            max_line: Some(max),
+            max_input_bytes: None,
+            max_line_bytes: Some(max),
         }
     }
 
     #[test]
     fn highlights_a_line_at_the_length_limit() {
-        let out = write_simple(b"abcd\nxy\n", Numbering::None, max_line(4));
+        let out = write_simple(b"abcd\nxy\n", Numbering::None, max_line_bytes(4));
         assert!(out.starts_with(b"\x1b["), "{out:?}");
         assert!(out.ends_with(b"xy\x1b[0m\n"), "{out:?}");
     }
@@ -690,30 +690,30 @@ mod tests {
     /// A last line without a newline is held to the limit the same way.
     #[test]
     fn applies_the_length_limit_to_a_last_line_without_newline() {
-        let out = write_simple(b"abcd", Numbering::None, max_line(4));
+        let out = write_simple(b"abcd", Numbering::None, max_line_bytes(4));
         assert!(has_escape(&out), "{out:?}");
         assert_eq!(strip_ansi(&out), b"abcd");
-        let out = write_simple(b"abcde", Numbering::None, max_line(4));
+        let out = write_simple(b"abcde", Numbering::None, max_line_bytes(4));
         assert_eq!(out, b"abcde");
     }
 
     #[test]
     fn copies_the_rest_from_a_line_over_the_limit() {
-        let out = write_simple(b"abcde\nxy\n", Numbering::None, max_line(4));
+        let out = write_simple(b"abcde\nxy\n", Numbering::None, max_line_bytes(4));
         assert_eq!(out, b"abcde\nxy\n");
     }
 
     #[test]
     fn keeps_numbering_after_switching_to_plain() {
-        let out = write_simple(b"abcde\nxy\n", Numbering::All, max_line(4));
+        let out = write_simple(b"abcde\nxy\n", Numbering::All, max_line_bytes(4));
         assert_eq!(out, b"     1\tabcde\n     2\txy\n");
     }
 
     #[test]
     fn copies_the_rest_once_the_size_limit_is_exceeded() {
         let limits = Limits {
-            max_size: Some(2),
-            max_line: None,
+            max_input_bytes: Some(2),
+            max_line_bytes: None,
         };
         let out = write_simple(b"a\nb\n", Numbering::None, limits);
         let (first, rest) = out.split_at(out.len() - 2);
@@ -736,8 +736,8 @@ mod tests {
         hl.depth = depth;
         let highlight = LineHighlight {
             lines: vec![LineRange {
-                start: 2,
-                end: Some(2),
+                first: 2,
+                last: Some(2),
             }],
             sgr: hl.line_highlight_sgr(),
         };
@@ -775,7 +775,7 @@ mod tests {
 
     #[test]
     fn highlights_after_switching_to_plain() {
-        let out = write_highlighted(b"abcde\nxy\n", max_line(4), Depth::TrueColor);
+        let out = write_highlighted(b"abcde\nxy\n", max_line_bytes(4), Depth::TrueColor);
         assert!(out.starts_with("abcde\n\x1b[48;2;"), "{out:?}");
         assert!(out.ends_with("xy\x1b[0m\n"), "{out:?}");
     }
@@ -784,7 +784,7 @@ mod tests {
     fn highlights_a_long_line_in_one_piece() {
         let syntaxes = bundled();
         let sgr = highlighter(&syntaxes, &[]).line_highlight_sgr();
-        let out = write_highlighted(b"a\nbbbbbbbbbb\nc\n", max_line(4), Depth::TrueColor);
+        let out = write_highlighted(b"a\nbbbbbbbbbb\nc\n", max_line_bytes(4), Depth::TrueColor);
         let lines: Vec<_> = out.split_inclusive('\n').collect();
         assert_eq!(lines[1], format!("{sgr}bbbbbbbbbb\x1b[0m\n"), "{out:?}");
         assert_eq!(lines[2], "c\n", "{out:?}");
@@ -982,12 +982,12 @@ contexts:
     #[test]
     fn keeps_the_line_that_ends_highlighting_after_giving_up() {
         let not_utf8 = (&b"a\nx\n\xff\nc\n"[..], NO_LIMITS);
-        let too_long = (&b"a\nx\nyyyyyyyyyyyyyyyy\nc\n"[..], max_line(4));
+        let too_long = (&b"a\nx\nyyyyyyyyyyyyyyyy\nc\n"[..], max_line_bytes(4));
         let too_big = (
             &b"a\nx\nb\nc\n"[..],
             Limits {
-                max_size: Some(5),
-                max_line: None,
+                max_input_bytes: Some(5),
+                max_line_bytes: None,
             },
         );
         for (input, limits) in [not_utf8, too_long, too_big] {
@@ -1024,8 +1024,8 @@ contexts:
     #[test]
     fn gives_up_on_a_line_before_the_range() {
         let range = LineRange {
-            start: 3,
-            end: None,
+            first: 3,
+            last: None,
         };
         for (numbering, expected) in [
             (Numbering::None, &b"c\nd\n"[..]),
@@ -1084,8 +1084,8 @@ contexts:
     #[test]
     fn stops_at_the_end_of_the_line_range_within_a_batch() {
         let range = LineRange {
-            start: 70,
-            end: Some(72),
+            first: 70,
+            last: Some(72),
         };
         let mut lines = LineState::new(Numbering::All, false, Some(range));
         let input = (1..=200).fold(String::new(), |mut s, n| {
