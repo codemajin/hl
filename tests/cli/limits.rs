@@ -10,12 +10,12 @@ use predicates::prelude::*;
 
 use crate::common::{colored, fixture, has_csi, hl, stdout, strip_sgr, tempdir, write_files};
 
-/// A JS file with a short line, a `long`-byte line and another short line.
+/// A JS file with a short line, a `long_line_len`-byte line and another short line.
 /// Returns the path, the head that should stay highlighted and the tail
 /// (from the long line on) that should be printed as is.
-fn long_line_fixture(dir: &Path, name: &str, long: usize) -> (PathBuf, Vec<u8>, Vec<u8>) {
+fn long_line_fixture(dir: &Path, name: &str, long_line_len: usize) -> (PathBuf, Vec<u8>, Vec<u8>) {
     let head = b"let a = 1;\n".to_vec();
-    let mut tail = "x".repeat(long).into_bytes();
+    let mut tail = "x".repeat(long_line_len).into_bytes();
     tail.extend_from_slice(b"\nlet b = 2;\n");
     let path = write_files(dir, &[(name, [head.as_slice(), &tail].concat())]).remove(0);
     (path, head, tail)
@@ -55,14 +55,14 @@ fn stops_highlighting_large_stdin_at_the_limit() {
             .write_stdin(input.clone()),
     );
     // The line that crosses 1024 bytes and everything after it are plain.
-    let highlighted_lines = 1024 / line.len();
-    let tail = &input.as_bytes()[highlighted_lines * line.len()..];
+    let highlighted_line_count = 1024 / line.len();
+    let tail = &input.as_bytes()[highlighted_line_count * line.len()..];
     assert!(out.ends_with(tail));
     let colored = &out[..out.len() - tail.len()];
     assert!(has_csi(colored));
     assert_eq!(
         strip_sgr(colored),
-        line.repeat(highlighted_lines).as_bytes()
+        line.repeat(highlighted_line_count).as_bytes()
     );
 }
 
@@ -148,7 +148,7 @@ fn keeps_numbering_and_squeezing_after_switching_to_plain() {
 /// The sizes themselves are covered by the unit tests of `parse_size` in
 /// `src/cli.rs`; this checks how clap reports a rejected one.
 #[test]
-fn rejects_an_invalid_size_with_status_2() {
+fn rejects_an_invalid_size() {
     hl().args(["--max-size=1.5K"]).arg(fixture("sample.toml"))
         .assert()
         .code(2)

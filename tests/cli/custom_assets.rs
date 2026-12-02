@@ -15,7 +15,7 @@ use crate::common::{colored, fixture, has_csi, hl, stdout, strip_sgr, tempdir, w
 
 /// A config directory for custom syntaxes and themes, with its own cache.
 struct Assets {
-    dir: TempDir,
+    root: TempDir,
 }
 
 const HLTEST_SYNTAX: &str = "%YAML 1.2
@@ -41,46 +41,48 @@ const NOT_CACHED: &str = "custom syntaxes are not cached";
 
 impl Assets {
     fn new() -> Self {
-        Self { dir: tempdir() }
+        Self { root: tempdir() }
     }
 
-    /// The directory for the input files.
-    fn dir(&self) -> &Path {
-        self.dir.path()
+    /// The root of the temporary directory that holds `config/`, `cache/`
+    /// and the input files.
+    fn root(&self) -> &Path {
+        self.root.path()
     }
 
     fn path(&self, sub: &str) -> PathBuf {
-        self.dir.path().join(sub)
+        self.root.path().join(sub)
     }
 
     fn syntax(&self, name: &str, content: &str) -> &Self {
         let name = format!("config/hl/syntaxes/{name}.sublime-syntax");
-        write_files(self.dir(), &[(name.as_str(), content)]);
+        write_files(self.root(), &[(name.as_str(), content)]);
         self
     }
 
     fn theme(&self, name: &str, content: &str) -> &Self {
         let name = format!("config/hl/themes/{name}.tmTheme");
-        write_files(self.dir(), &[(name.as_str(), content)]);
+        write_files(self.root(), &[(name.as_str(), content)]);
         self
     }
 
-    fn cache(&self) -> PathBuf {
+    /// The path of the cache of the custom syntaxes.
+    fn cache_path(&self) -> PathBuf {
         self.path("cache/hl/syntaxes.bin")
     }
 
     /// The path under the temporary directory made of `parts`, as `hl` shows
     /// it in a message: joined one at a time, so with backslashes on Windows.
-    fn shown(&self, parts: &[&str]) -> String {
+    fn shown_path(&self, parts: &[&str]) -> String {
         let path = parts
             .iter()
-            .fold(self.dir().to_path_buf(), |p, part| p.join(part));
+            .fold(self.root().to_path_buf(), |p, part| p.join(part));
         path.display().to_string()
     }
 
-    /// The cache as `hl` shows it.
-    fn shown_cache(&self) -> String {
-        self.shown(&["cache", "hl", "syntaxes.bin"])
+    /// The path of the cache as `hl` shows it.
+    fn shown_cache_path(&self) -> String {
+        self.shown_path(&["cache", "hl", "syntaxes.bin"])
     }
 
     /// `hl` with these assets, on a terminal that shows truecolor, so that
@@ -99,7 +101,7 @@ fn highlights_with_a_custom_syntax() {
     let assets = Assets::new();
     assets.syntax("HlTest", HLTEST_SYNTAX);
     let inputs = write_files(
-        assets.dir(),
+        assets.root(),
         &[("a.hltest", "kw other\n"), ("a.txt", "kw other\n")],
     );
     let (file, plain) = (&inputs[0], &inputs[1]);
@@ -130,7 +132,7 @@ fn custom_syntax_replaces_a_bundled_one() {
             .replace("[hltest]", "[rs]")
             .replace("HlTest", "MyRust"),
     );
-    let file = write_files(assets.dir(), &[("a.rs", "kw fn main() {}\n")]);
+    let file = write_files(assets.root(), &[("a.rs", "kw fn main() {}\n")]);
     let detected = colored(assets.hl().args(&file));
     assert_eq!(
         detected,
@@ -152,7 +154,7 @@ fn skips_custom_syntaxes_that_cannot_be_loaded() {
             "BadRegex",
             &HLTEST_SYNTAX.replace("\\bkw\\b", "'(unclosed'"),
         );
-    let file = write_files(assets.dir(), &[("a.hltest", "kw other\n")]);
+    let file = write_files(assets.root(), &[("a.hltest", "kw other\n")]);
     let expected = colored(assets.hl().args(["-l", "hltest"]).args(&file));
     assets
         .hl()
@@ -179,7 +181,7 @@ fn prints_the_rest_after_a_syntax_error() {
             "push: scope:source.nonexistent",
         ),
     );
-    let file = write_files(assets.dir(), &[("a.foo", "a\nkw\nb\n")]);
+    let file = write_files(assets.root(), &[("a.foo", "a\nkw\nb\n")]);
     let out = assets
         .hl()
         .args(["--color", "always"])
@@ -260,7 +262,7 @@ contexts:
 fn prints_the_rest_plain_after_a_stall() {
     let assets = Assets::new();
     assets.syntax("Loop", LOOPING_SYNTAX);
-    let file = write_files(assets.dir(), &[("a.loop", "a\nx\nb\n")]);
+    let file = write_files(assets.root(), &[("a.loop", "a\nx\nb\n")]);
     let out = assets
         .hl()
         .args(["--color", "always", "-n"])
@@ -270,11 +272,14 @@ fn prints_the_rest_plain_after_a_stall() {
         .success()
         .get_output()
         .clone();
-    let stdout = out.stdout;
+    let printed = out.stdout;
     let plain = b"     2\tx\n     3\tb\n";
-    assert!(stdout.ends_with(plain), "{stdout:?}");
-    assert!(has_csi(&stdout[..stdout.len() - plain.len()]), "{stdout:?}");
-    assert_eq!(strip_sgr(&stdout), b"     1\ta\n     2\tx\n     3\tb\n");
+    assert!(printed.ends_with(plain), "{printed:?}");
+    assert!(
+        has_csi(&printed[..printed.len() - plain.len()]),
+        "{printed:?}"
+    );
+    assert_eq!(strip_sgr(&printed), b"     1\ta\n     2\tx\n     3\tb\n");
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(
         stderr.contains(
@@ -290,7 +295,7 @@ fn stops_highlighting_after_the_first_stall() {
     let assets = Assets::new();
     assets.syntax("Loop", LOOPING_SYNTAX);
     let inputs = [("a.loop", "a\nx\n"), ("b.loop", "x\n"), ("c.loop", "x\n")];
-    let files = write_files(assets.dir(), &inputs);
+    let files = write_files(assets.root(), &inputs);
     let run = |files: &[PathBuf]| {
         let start = Instant::now();
         let out = assets
@@ -304,18 +309,18 @@ fn stops_highlighting_after_the_first_stall() {
             .clone();
         (out, start.elapsed())
     };
-    let (_, one) = run(&files[..1]);
-    let (out, three) = run(&files);
+    let (_, one_input_time) = run(&files[..1]);
+    let (out, three_inputs_time) = run(&files);
     // Each input getting stuck would take two more stalls of 3 seconds than
     // the first input alone; loading the syntaxes takes the same in both.
     assert!(
-        three < one + Duration::from_secs(3),
-        "three inputs took {three:?}, one {one:?}"
+        three_inputs_time < one_input_time + Duration::from_secs(3),
+        "three inputs took {three_inputs_time:?}, one {one_input_time:?}"
     );
-    let stdout = out.stdout;
-    assert!(stdout.ends_with(b"x\nx\nx\n"), "{stdout:?}");
-    assert!(has_csi(&stdout[..stdout.len() - 6]), "{stdout:?}");
-    assert_eq!(strip_sgr(&stdout), b"a\nx\nx\nx\n");
+    let printed = out.stdout;
+    assert!(printed.ends_with(b"x\nx\nx\n"), "{printed:?}");
+    assert!(has_csi(&printed[..printed.len() - 6]), "{printed:?}");
+    assert_eq!(strip_sgr(&printed), b"a\nx\nx\nx\n");
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert_eq!(stderr.matches("took longer than").count(), 1, "{stderr}");
     assert!(stderr.contains("a.loop: cannot highlight"), "{stderr}");
@@ -325,7 +330,7 @@ fn stops_highlighting_after_the_first_stall() {
 fn caches_custom_syntaxes() {
     let assets = Assets::new();
     assets.syntax("HlTest", HLTEST_SYNTAX);
-    let file = write_files(assets.dir(), &[("a.hltest", "kw other\n")]);
+    let file = write_files(assets.root(), &[("a.hltest", "kw other\n")]);
     let uncached = assets
         .hl()
         .args(["--color", "always"])
@@ -343,7 +348,7 @@ fn caches_custom_syntaxes() {
         .assert()
         .success()
         .stdout(predicate::str::contains("cached 1 of 1 custom syntaxes"));
-    assert!(assets.cache().is_file());
+    assert!(assets.cache_path().is_file());
     assets
         .hl()
         .args(["--color", "always"])
@@ -382,7 +387,7 @@ fn caches_custom_syntaxes() {
         .assert()
         .success()
         .stderr("");
-    assert!(!assets.cache().exists());
+    assert!(!assets.cache_path().exists());
     assets
         .hl()
         .arg("--clear-cache")
@@ -395,10 +400,10 @@ fn caches_custom_syntaxes() {
 fn merges_again_when_the_cache_is_broken() {
     let assets = Assets::new();
     assets.syntax("HlTest", HLTEST_SYNTAX);
-    let file = write_files(assets.dir(), &[("a.hltest", "kw other\n")]);
+    let file = write_files(assets.root(), &[("a.hltest", "kw other\n")]);
     let expected = colored(assets.hl().args(&file));
     for garbage in [&b"not a cache"[..], &[0xff; 64]] {
-        write_files(assets.dir(), &[("cache/hl/syntaxes.bin", garbage)]);
+        write_files(assets.root(), &[("cache/hl/syntaxes.bin", garbage)]);
         assets
             .hl()
             .args(["--color", "always"])
@@ -441,7 +446,7 @@ fn build_cache_without_custom_syntaxes_removes_the_cache() {
         .assert()
         .success()
         .stdout(predicate::str::contains("no custom syntaxes"));
-    assert!(!assets.cache().exists());
+    assert!(!assets.cache_path().exists());
 }
 
 #[test]
@@ -460,7 +465,7 @@ fn bundled_syntaxes_need_no_cache() {
 fn uses_a_custom_theme() {
     let assets = Assets::new();
     assets.theme("Red", RED_THEME);
-    let file = write_files(assets.dir(), &[("a.txt", "text\n")]);
+    let file = write_files(assets.root(), &[("a.txt", "text\n")]);
     let out = colored(assets.hl().args(["--theme", "Red"]).args(&file));
     assert!(
         String::from_utf8(out.clone())
@@ -483,7 +488,7 @@ fn uses_a_custom_theme() {
 fn custom_theme_replaces_a_bundled_one() {
     let assets = Assets::new();
     assets.theme("Nord", RED_THEME);
-    let file = write_files(assets.dir(), &[("a.txt", "text\n")]);
+    let file = write_files(assets.root(), &[("a.txt", "text\n")]);
     let out = colored(assets.hl().args(["--theme", "Nord"]).args(&file));
     assert!(
         String::from_utf8(out)
@@ -499,7 +504,7 @@ fn custom_theme_replaces_a_bundled_one() {
 fn skips_custom_themes_that_cannot_be_loaded() {
     let assets = Assets::new();
     assets.theme("Broken", "not a theme\n");
-    let file = write_files(assets.dir(), &[("a.txt", "text\n")]);
+    let file = write_files(assets.root(), &[("a.txt", "text\n")]);
     assets
         .hl()
         .arg("--list-themes")
@@ -537,19 +542,19 @@ fn build_cache_reports_the_syntaxes_it_skipped() {
         .success()
         .stdout(format!(
             "cached 1 of 2 custom syntaxes in {}\n",
-            assets.shown_cache()
+            assets.shown_cache_path()
         ))
         .stderr(predicate::str::contains(
             "Broken.sublime-syntax: cannot load syntax, skipping it: ",
         ));
-    assert!(assets.cache().is_file());
+    assert!(assets.cache_path().is_file());
 }
 
 #[test]
 fn warns_when_the_syntax_directory_is_a_file() {
     let assets = Assets::new();
-    write_files(assets.dir(), &[("config/hl/syntaxes", "not a directory")]);
-    let dir = assets.shown(&["config", "hl", "syntaxes"]);
+    write_files(assets.root(), &[("config/hl/syntaxes", "not a directory")]);
+    let dir = assets.shown_path(&["config", "hl", "syntaxes"]);
     let expected = colored(Assets::new().hl().arg(fixture("sample.toml")));
     assets
         .hl()
@@ -565,7 +570,7 @@ fn warns_when_the_syntax_directory_is_a_file() {
 fn build_cache_fails_when_the_cache_directory_is_a_file() {
     let assets = Assets::new();
     assets.syntax("HlTest", HLTEST_SYNTAX);
-    write_files(assets.dir(), &[("cache/hl", "not a directory")]);
+    write_files(assets.root(), &[("cache/hl", "not a directory")]);
     assets
         .hl()
         .arg("--build-cache")
@@ -573,15 +578,15 @@ fn build_cache_fails_when_the_cache_directory_is_a_file() {
         .code(1)
         .stdout("")
         .stderr(
-            predicate::str::starts_with(format!("hl: {}: ", assets.shown_cache()))
+            predicate::str::starts_with(format!("hl: {}: ", assets.shown_cache_path()))
                 .and(predicate::str::contains("os error").not()),
         );
 }
 
 /// The cache, made a directory so that it can be neither replaced nor
 /// removed.
-fn cache_as_a_directory(assets: &Assets) {
-    write_files(assets.dir(), &[("cache/hl/syntaxes.bin/keep", "")]);
+fn make_the_cache_a_directory(assets: &Assets) {
+    write_files(assets.root(), &[("cache/hl/syntaxes.bin/keep", "")]);
 }
 
 /// The names of the files in the cache directory.
@@ -598,7 +603,7 @@ fn cache_dir_entries(assets: &Assets) -> Vec<String> {
 fn build_cache_leaves_no_temporary_file() {
     let assets = Assets::new();
     assets.syntax("HlTest", HLTEST_SYNTAX);
-    cache_as_a_directory(&assets);
+    make_the_cache_a_directory(&assets);
     assets
         .hl()
         .arg("--build-cache")
@@ -607,7 +612,7 @@ fn build_cache_leaves_no_temporary_file() {
         .stdout("")
         .stderr(predicate::str::starts_with(format!(
             "hl: {}: ",
-            assets.shown_cache()
+            assets.shown_cache_path()
         )));
     // The syntaxes were written to `syntaxes.bin.tmp.<pid>`, which could not
     // be renamed and is removed.
@@ -617,8 +622,8 @@ fn build_cache_leaves_no_temporary_file() {
 #[test]
 fn clear_cache_fails_when_the_cache_is_a_directory() {
     let assets = Assets::new();
-    cache_as_a_directory(&assets);
-    let prefix = format!("hl: {}: ", assets.shown_cache());
+    make_the_cache_a_directory(&assets);
+    let prefix = format!("hl: {}: ", assets.shown_cache_path());
     let assert = assets.hl().arg("--clear-cache").assert().code(1).stdout("");
     if cfg!(target_os = "linux") {
         assert.stderr(format!("{prefix}Is a directory\n"));

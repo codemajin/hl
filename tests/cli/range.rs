@@ -28,7 +28,7 @@ fn prints_a_line_range() {
 /// The ranges themselves are covered by the unit tests of `parse_line_range` in
 /// `src/cli.rs`; this checks how clap reports a rejected one.
 #[test]
-fn rejects_an_invalid_line_range_with_status_2() {
+fn rejects_an_invalid_line_range() {
     hl().args(["--line-range", "5:3"])
         .arg(fixture("sample.toml"))
         .assert()

@@ -242,12 +242,16 @@ fn numbers_and_squeezes_lines_like_cat() {
     let files = cat_fixtures(dir.path(), "numbering", false);
     for &(opts, expected) in NUMBERING_CASES {
         assert_eq!(plain(opts, &files), expected, "hl {opts:?}");
-        let colored = colored(hl().args(opts).args(&files));
+        let colored_output = colored(hl().args(opts).args(&files));
         assert!(
-            has_csi(&colored),
+            has_csi(&colored_output),
             "hl --color always {opts:?} should be highlighted"
         );
-        assert_eq!(strip_sgr(&colored), expected, "hl --color always {opts:?}");
+        assert_eq!(
+            strip_sgr(&colored_output),
+            expected,
+            "hl --color always {opts:?}"
+        );
     }
 }
 
@@ -273,14 +277,14 @@ fn gnu_cat() -> Option<&'static str> {
             std::process::Command::new(cat)
                 .arg("--version")
                 .output()
-                .is_ok_and(|out| is_gnu_cat_9(&String::from_utf8_lossy(&out.stdout)))
+                .is_ok_and(|out| is_gnu_cat_9_or_later(&String::from_utf8_lossy(&out.stdout)))
         })
     })
 }
 
 /// Whether `version`, the output of `cat --version`, is GNU coreutils 9.0
 /// or later. Its first line is like "cat (GNU coreutils) 9.4".
-fn is_gnu_cat_9(version: &str) -> bool {
+fn is_gnu_cat_9_or_later(version: &str) -> bool {
     let first = version.lines().next().unwrap_or_default();
     first.contains("(GNU coreutils)")
         && first
@@ -293,14 +297,14 @@ fn is_gnu_cat_9(version: &str) -> bool {
 
 #[test]
 fn recognizes_gnu_cat_9_or_later() {
-    assert!(is_gnu_cat_9("cat (GNU coreutils) 9.4\nCopyright"));
-    assert!(is_gnu_cat_9("cat (GNU coreutils) 10.0\n"));
-    assert!(!is_gnu_cat_9("cat (GNU coreutils) 8.32\n"));
-    assert!(!is_gnu_cat_9("cat (uutils coreutils) 0.2.2\n"));
-    assert!(!is_gnu_cat_9(""));
+    assert!(is_gnu_cat_9_or_later("cat (GNU coreutils) 9.4\nCopyright"));
+    assert!(is_gnu_cat_9_or_later("cat (GNU coreutils) 10.0\n"));
+    assert!(!is_gnu_cat_9_or_later("cat (GNU coreutils) 8.32\n"));
+    assert!(!is_gnu_cat_9_or_later("cat (uutils coreutils) 0.2.2\n"));
+    assert!(!is_gnu_cat_9_or_later(""));
 }
 
-const CAT_OPTIONS: &[&[&str]] = &[
+const GNU_CAT_COMPARED_OPTIONS: &[&[&str]] = &[
     &["-A"],
     &["-v"],
     &["-e"],
@@ -335,7 +339,7 @@ fn matches_gnu_cat() {
     };
     let dir = tempdir();
     let files = cat_fixtures(dir.path(), "gnu", true);
-    for opts in CAT_OPTIONS {
+    for opts in GNU_CAT_COMPARED_OPTIONS {
         let out = std::process::Command::new(cat)
             .args(*opts)
             .args(&files)

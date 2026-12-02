@@ -33,7 +33,7 @@ fn prints_completions() {
 }
 
 #[test]
-fn rejects_unknown_shell() {
+fn rejects_an_unknown_shell() {
     hl().args(["--completions", "nosuchshell"])
         .assert()
         .code(2)

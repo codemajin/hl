@@ -167,8 +167,8 @@ fn makes_control_characters_visible_in_file_names_in_headers() {
     let dir = tempdir();
     let files = write_files(dir.path(), &[(ESCAPED_NAME, "one\n")]);
     let out = hl().arg("--header").args(&files).assert().success();
-    let stdout = &out.get_output().stdout;
-    let text = String::from_utf8_lossy(stdout);
+    let printed = &out.get_output().stdout;
+    let text = String::from_utf8_lossy(printed);
     assert!(!text.contains(['\x1b', '\x07']), "{text:?}");
     assert!(
         text.starts_with("==> ") && text.ends_with(&format!("{VISIBLE_NAME} <==\none\n")),

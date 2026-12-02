@@ -43,7 +43,7 @@ fn accepts_p_together_with_paging() {
 }
 
 #[test]
-fn rejects_unknown_paging_mode() {
+fn rejects_an_unknown_paging_mode() {
     hl().args(["--paging=sometimes"])
         .arg(fixture("sample.toml"))
         .assert()
@@ -54,10 +54,10 @@ fn rejects_unknown_paging_mode() {
 /// Runs `hl --paging=always input` on a pseudo-terminal made by `script`
 /// (util-linux), with `pager` as `PAGER` and `dir` as the working directory,
 /// and returns its exit status and what reached the terminal. `None` when
-/// there is no `script`, after saying that `test` is skipped.
+/// there is no `script`, after saying that `test_name` is skipped.
 #[cfg(target_os = "linux")]
-fn on_a_terminal(
-    test: &str,
+fn run_paging_on_a_terminal(
+    test_name: &str,
     dir: &std::path::Path,
     pager: &str,
     input: &std::path::Path,
@@ -65,7 +65,7 @@ fn on_a_terminal(
     use std::io::{ErrorKind, Write};
 
     // The paths go through variables, so that no quoting is needed.
-    let result = crate::common::isolated("script")
+    let result = crate::common::isolated_command("script")
         .args([
             "-qec",
             r#""$HL_BIN" --paging=always "$HL_INPUT""#,
@@ -86,7 +86,7 @@ fn on_a_terminal(
             // Written to stderr directly, as `eprintln!` would be captured.
             let _ = writeln!(
                 std::io::stderr(),
-                "skipping {test}: `script` (util-linux) not found"
+                "skipping {test_name}: `script` (util-linux) not found"
             );
             None
         }
@@ -99,7 +99,7 @@ fn on_a_terminal(
 fn pages_the_output_on_a_terminal() {
     let dir = tempdir();
     let input = fixture("sample.toml");
-    let Some((status, terminal)) = on_a_terminal(
+    let Some((status, terminal_output)) = run_paging_on_a_terminal(
         "pages_the_output_on_a_terminal",
         dir.path(),
         "sh -c 'cat > paged'",
@@ -107,8 +107,8 @@ fn pages_the_output_on_a_terminal() {
     ) else {
         return;
     };
-    assert!(status.success(), "{status}: {terminal}");
-    assert!(!terminal.contains("hl:"), "{terminal}");
+    assert!(status.success(), "{status}: {terminal_output}");
+    assert!(!terminal_output.contains("hl:"), "{terminal_output}");
     let paged = fs::read(dir.path().join("paged")).unwrap();
     assert_eq!(crate::common::strip_sgr(&paged), fs::read(&input).unwrap());
 }
@@ -121,7 +121,7 @@ fn a_pager_that_quits_early_is_not_an_error() {
     let dir = tempdir();
     // Far more than a pipe holds, so that writing to the pager fails.
     let input = crate::common::write_files(dir.path(), &[("big.txt", "line\n".repeat(200_000))]);
-    let Some((status, terminal)) = on_a_terminal(
+    let Some((status, terminal_output)) = run_paging_on_a_terminal(
         "a_pager_that_quits_early_is_not_an_error",
         dir.path(),
         "sh -c 'head -c 10 > paged'",
@@ -129,8 +129,8 @@ fn a_pager_that_quits_early_is_not_an_error() {
     ) else {
         return;
     };
-    assert!(status.success(), "{status}: {terminal}");
-    assert!(!terminal.contains("hl:"), "{terminal}");
+    assert!(status.success(), "{status}: {terminal_output}");
+    assert!(!terminal_output.contains("hl:"), "{terminal_output}");
     // The pager did start, and read only what it asked for.
     assert_eq!(fs::read(dir.path().join("paged")).unwrap().len(), 10);
 }

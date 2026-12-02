@@ -25,8 +25,9 @@ fn reports_write_errors_without_blaming_the_input() {
     );
 }
 
-/// The commands that print something and exit without reading the inputs.
-const EARLY_EXIT_COMMANDS: [&[&str]; 5] = [
+/// The info commands that print something and exit without reading the
+/// inputs. `--clear-cache`, which prints nothing, is tested on its own.
+const PRINTING_INFO_COMMANDS: [&[&str]; 5] = [
     &["--completions", "zsh"],
     &["--man"],
     &["--list-languages"],
@@ -35,7 +36,7 @@ const EARLY_EXIT_COMMANDS: [&[&str]; 5] = [
 ];
 
 /// `raw_hl` with stderr captured.
-fn early_exit_command(args: &[&str]) -> std::process::Command {
+fn raw_hl_capturing_stderr(args: &[&str]) -> std::process::Command {
     let mut cmd = raw_hl(args);
     cmd.stderr(std::process::Stdio::piped());
     cmd
@@ -43,9 +44,9 @@ fn early_exit_command(args: &[&str]) -> std::process::Command {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn reports_write_errors_of_early_exit_commands() {
-    for args in EARLY_EXIT_COMMANDS {
-        let output = early_exit_command(args)
+fn reports_write_errors_of_info_commands() {
+    for args in PRINTING_INFO_COMMANDS {
+        let output = raw_hl_capturing_stderr(args)
             .stdout(fs::File::create("/dev/full").unwrap())
             .output()
             .unwrap();
@@ -61,7 +62,7 @@ fn reports_write_errors_of_early_exit_commands() {
 #[cfg(target_os = "linux")]
 #[test]
 fn clear_cache_succeeds_when_stdout_is_full() {
-    let output = early_exit_command(&["--clear-cache"])
+    let output = raw_hl_capturing_stderr(&["--clear-cache"])
         .stdout(fs::File::create("/dev/full").unwrap())
         .output()
         .unwrap();
@@ -70,9 +71,9 @@ fn clear_cache_succeeds_when_stdout_is_full() {
 }
 
 #[test]
-fn early_exit_commands_stop_quietly_when_the_pipe_closes() {
-    for args in EARLY_EXIT_COMMANDS {
-        let mut child = early_exit_command(args)
+fn info_commands_stop_quietly_when_the_pipe_closes() {
+    for args in PRINTING_INFO_COMMANDS {
+        let mut child = raw_hl_capturing_stderr(args)
             .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();
@@ -143,9 +144,12 @@ fn with_closed_stdout(cmd: &mut std::process::Command) -> &mut std::process::Com
 #[test]
 fn reports_a_closed_stdout_as_a_write_error() {
     let sample = fixture("sample.toml");
-    let normal: &[&str] = &[sample.to_str().unwrap()];
-    for args in EARLY_EXIT_COMMANDS.into_iter().chain([normal]) {
-        let output = with_closed_stdout(&mut early_exit_command(args))
+    let highlighting_args: &[&str] = &[sample.to_str().unwrap()];
+    for args in PRINTING_INFO_COMMANDS
+        .into_iter()
+        .chain([highlighting_args])
+    {
+        let output = with_closed_stdout(&mut raw_hl_capturing_stderr(args))
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(1), "{args:?}");
@@ -160,7 +164,7 @@ fn reports_a_closed_stdout_as_a_write_error() {
 #[cfg(unix)]
 #[test]
 fn clear_cache_does_not_need_stdout() {
-    let output = with_closed_stdout(&mut early_exit_command(&["--clear-cache"]))
+    let output = with_closed_stdout(&mut raw_hl_capturing_stderr(&["--clear-cache"]))
         .output()
         .unwrap();
     assert!(output.status.success());

@@ -10,7 +10,8 @@ use assert_cmd::Command;
 use predicates::prelude::*;
 use tempfile::TempDir;
 
-pub const ESC: &str = "\x1b[";
+/// The start of a CSI sequence (`ESC [`), such as SGR.
+pub const CSI: &str = "\x1b[";
 pub const TRUECOLOR: &str = "\x1b[38;2;";
 pub const ANSI256: &str = "\x1b[38;5;";
 
@@ -23,7 +24,7 @@ pub const NOT_FOUND: &str = if cfg!(windows) {
 
 /// A directory that does not exist, as an absolute path on every platform
 /// (`/nonexistent` has no drive, so it is not absolute on Windows).
-fn nonexistent(name: &str) -> PathBuf {
+fn nonexistent_dir(name: &str) -> PathBuf {
     Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("nonexistent")
         .join(name)
@@ -32,14 +33,14 @@ fn nonexistent(name: &str) -> PathBuf {
 /// `hl` with `args`, run without `assert_cmd` to control its standard
 /// streams. Like `hl()`, it does not see the developer's environment.
 pub fn raw_hl(args: &[&str]) -> std::process::Command {
-    let mut cmd = isolated(env!("CARGO_BIN_EXE_hl"));
+    let mut cmd = isolated_command(env!("CARGO_BIN_EXE_hl"));
     cmd.args(args);
     cmd
 }
 
 /// `program` without the variables that `hl` reads from the developer's
 /// environment, for a program that starts `hl` itself, such as `script`.
-pub fn isolated(program: impl AsRef<OsStr>) -> std::process::Command {
+pub fn isolated_command(program: impl AsRef<OsStr>) -> std::process::Command {
     let mut cmd = std::process::Command::new(program);
     cmd.env_remove("HL_THEME")
         .env_remove("HL_MAX_SIZE")
@@ -54,11 +55,11 @@ pub fn isolated(program: impl AsRef<OsStr>) -> std::process::Command {
         // `%APPDATA%`, `~/.config` and the like; a test that needs one points
         // it to a temporary directory.
         .env_remove("HL_CONFIG")
-        .env("XDG_CONFIG_HOME", nonexistent("hl-test-config"))
-        .env("XDG_CACHE_HOME", nonexistent("hl-test-cache"))
-        .env("APPDATA", nonexistent("hl-test-appdata"))
-        .env("LOCALAPPDATA", nonexistent("hl-test-localappdata"))
-        .env("HOME", nonexistent("hl-test-home"));
+        .env("XDG_CONFIG_HOME", nonexistent_dir("hl-test-config"))
+        .env("XDG_CACHE_HOME", nonexistent_dir("hl-test-cache"))
+        .env("APPDATA", nonexistent_dir("hl-test-appdata"))
+        .env("LOCALAPPDATA", nonexistent_dir("hl-test-localappdata"))
+        .env("HOME", nonexistent_dir("hl-test-home"));
     cmd
 }
 
@@ -131,7 +132,7 @@ pub fn strip_sgr(bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i..].starts_with(b"\x1b[") {
+        if bytes[i..].starts_with(CSI.as_bytes()) {
             let end = bytes[i..]
                 .iter()
                 .position(|&b| b == b'm')
@@ -148,7 +149,7 @@ pub fn strip_sgr(bytes: &[u8]) -> Vec<u8> {
 /// Whether `bytes` contain the start of a CSI sequence (`ESC [`), such as
 /// SGR. Any other escape is not looked for.
 pub fn has_csi(bytes: &[u8]) -> bool {
-    bytes.windows(ESC.len()).any(|w| w == ESC.as_bytes())
+    bytes.windows(CSI.len()).any(|w| w == CSI.as_bytes())
 }
 
 pub fn utf16_with_bom(text: &str, big_endian: bool) -> Vec<u8> {

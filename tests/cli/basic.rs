@@ -4,7 +4,7 @@ use std::fs;
 
 use predicates::prelude::*;
 
-use crate::common::{ESC, NOT_FOUND, colored, fixture, hl, tempdir, write_files};
+use crate::common::{CSI, NOT_FOUND, colored, fixture, hl, tempdir, write_files};
 
 #[test]
 fn passes_bytes_through_when_not_a_tty() {
@@ -21,7 +21,7 @@ fn colors_output_when_forced() {
         .arg(fixture("sample.toml"))
         .assert()
         .success()
-        .stdout(predicate::str::contains(ESC));
+        .stdout(predicate::str::contains(CSI));
 }
 
 #[test]
@@ -30,11 +30,11 @@ fn never_colors_when_disabled() {
         .arg(fixture("sample.toml"))
         .assert()
         .success()
-        .stdout(predicate::str::contains(ESC).not());
+        .stdout(predicate::str::contains(CSI).not());
 }
 
 #[test]
-fn reports_missing_file_and_continues() {
+fn reports_a_missing_file_and_continues() {
     let dir = tempdir();
     let ok = write_files(dir.path(), &[("ok.txt", "hello\n")]);
     hl().arg(dir.path().join("missing.txt"))
@@ -88,7 +88,7 @@ fn highlights_stdin_with_explicit_language() {
 }
 
 #[test]
-fn rejects_unknown_language() {
+fn rejects_an_unknown_language() {
     hl().args(["--color", "always", "-l", "no-such-lang"])
         .write_stdin("x\n")
         .assert()

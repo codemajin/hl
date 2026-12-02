@@ -52,7 +52,7 @@ fn env_color_depth_beats_detection_but_not_the_option() {
 }
 
 #[test]
-fn rejects_unknown_color_depth() {
+fn rejects_an_unknown_color_depth() {
     hl().args(["--color-depth", "16"])
         .arg(fixture("sample.toml"))
         .assert()

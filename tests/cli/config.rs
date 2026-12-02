@@ -6,7 +6,7 @@ use std::fs;
 use predicates::prelude::*;
 
 use crate::common::{
-    ANSI256, ESC, NOT_FOUND, TRUECOLOR, assert_depth, colored, fixture, hl, hl_with_config,
+    ANSI256, CSI, NOT_FOUND, TRUECOLOR, assert_depth, colored, fixture, hl, hl_with_config,
     tempdir, write_files,
 };
 
@@ -19,7 +19,7 @@ fn reads_the_config_from_xdg_config_home() {
         .assert()
         .success()
         .stderr("")
-        .stdout(predicate::str::contains(ESC));
+        .stdout(predicate::str::contains(CSI));
 }
 
 #[test]
@@ -34,7 +34,7 @@ fn hl_config_overrides_the_config_location() {
         .arg(fixture("sample.toml"))
         .assert()
         .success()
-        .stdout(predicate::str::contains(ESC).not());
+        .stdout(predicate::str::contains(CSI).not());
 }
 
 /// The XDG spec says a relative path is invalid and must be ignored.
@@ -53,7 +53,7 @@ fn ignores_a_relative_xdg_config_home() {
         .assert()
         .success()
         .stderr("")
-        .stdout(predicate::str::contains(ESC));
+        .stdout(predicate::str::contains(CSI));
 }
 
 /// Without `XDG_CONFIG_HOME`, Windows reads the config from `%APPDATA%\hl`.
@@ -68,7 +68,7 @@ fn reads_the_config_from_appdata() {
         .assert()
         .success()
         .stderr("")
-        .stdout(predicate::str::contains(ESC));
+        .stdout(predicate::str::contains(CSI));
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn empty_hl_config_counts_as_unset() {
         .assert()
         .success()
         .stderr("")
-        .stdout(predicate::str::contains(ESC));
+        .stdout(predicate::str::contains(CSI));
 }
 
 #[test]
@@ -252,14 +252,15 @@ fn reads_flags_from_the_config() {
             ("a.txt", "one\n\n"),
         ],
     );
-    hl_with_config(&created[0])
-        .arg(&created[1])
+    let (config, input) = (&created[0], &created[1]);
+    hl_with_config(config)
+        .arg(input)
         .assert()
         .success()
         .stderr("")
         .stdout(format!(
             "==> {} <==\n     1\tone\n     2\t\n",
-            created[1].display()
+            input.display()
         ));
 }
 
