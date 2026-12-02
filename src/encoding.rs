@@ -20,7 +20,7 @@ pub enum Endian {
 /// `FF FE 00 00` is the UTF-32LE BOM, which is not supported: it is not
 /// taken for UTF-16, so the input, which contains NULs, is printed as binary.
 /// A UTF-16LE input starting with U+0000 is treated the same way.
-pub fn utf16_bom(head: &[u8]) -> Option<Endian> {
+pub fn utf16_bom_endian(head: &[u8]) -> Option<Endian> {
     if head.starts_with(UTF32LE_BOM) {
         None
     } else if head.starts_with(b"\xFF\xFE") {
@@ -214,7 +214,7 @@ mod tests {
             (UTF8_BOM, None),
             (b"\xFE\xFE", None),
         ] {
-            assert_eq!(utf16_bom(head), expected, "{head:?}");
+            assert_eq!(utf16_bom_endian(head), expected, "{head:?}");
         }
     }
 

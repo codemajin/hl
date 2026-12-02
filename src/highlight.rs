@@ -306,7 +306,7 @@ impl Highlighter {
             if n == 0 {
                 return match pipeline.finish(out, lines)? {
                     Flow::Continue | Flow::Done => Ok(()),
-                    Flow::Plain => plain_rest(reader, out, lines),
+                    Flow::Plain => write_plain_rest(reader, out, lines),
                 };
             }
             let n = u64::try_from(n).expect("a line read into memory fits in u64");
@@ -326,21 +326,21 @@ impl Highlighter {
                 if lines.enter_chunk(&buf, out)? {
                     lines.write_raw(&buf, out)?;
                 }
-                return plain_rest(reader, out, lines);
+                return write_plain_rest(reader, out, lines);
             };
             // Keep the BOM in the output, but out of syntect's way.
-            let bom = total == n && line.starts_with('\u{FEFF}');
-            let text = if bom {
+            let has_bom = total == n && line.starts_with('\u{FEFF}');
+            let text = if has_bom {
                 &line['\u{FEFF}'.len_utf8()..]
             } else {
                 line
             };
             // Highlight including the newline so syntect's state stays correct.
             let text = text.to_owned();
-            match pipeline.push(text, PendingLine { raw: buf, bom }, out, lines)? {
+            match pipeline.push(text, PendingLine { raw: buf, has_bom }, out, lines)? {
                 Flow::Continue => {}
                 Flow::Done => return Ok(()),
-                Flow::Plain => return plain_rest(reader, out, lines),
+                Flow::Plain => return write_plain_rest(reader, out, lines),
             }
         }
     }
@@ -348,7 +348,7 @@ impl Highlighter {
 
 /// Copies the rest of the input as is, once highlighting is given up. There
 /// is no `-v`, `-E` or `-T` to apply: `Printer` does not highlight with them.
-fn plain_rest(
+fn write_plain_rest(
     reader: &mut impl BufRead,
     out: &mut impl Write,
     lines: &mut LineState,

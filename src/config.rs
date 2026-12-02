@@ -7,7 +7,7 @@ use std::{
 
 use toml::{Table, Value};
 
-use crate::diag::{Warning, describe};
+use crate::diag::{Warning, describe_io_error};
 
 /// The directories `hl` reads its files from, resolved once at startup and
 /// handed to the code that needs them.
@@ -15,12 +15,12 @@ pub struct Dirs {
     /// `$XDG_CONFIG_HOME/hl`, else `%APPDATA%\hl` on Windows, else
     /// `~/.config/hl`. Unlike the config file, it does not follow
     /// `HL_CONFIG`.
-    pub config: Option<PathBuf>,
+    pub config_dir: Option<PathBuf>,
     /// The config file named by `HL_CONFIG`, unless it is unset or empty.
     pub config_file: Option<PathBuf>,
     /// `$XDG_CACHE_HOME/hl`, else `%LOCALAPPDATA%\hl` on Windows, else
     /// `~/.cache/hl`.
-    pub cache: Option<PathBuf>,
+    pub cache_dir: Option<PathBuf>,
 }
 
 /// One of the directories: the XDG variable, the Windows variable used
@@ -45,7 +45,7 @@ const CACHE: Lookup = Lookup {
 
 /// The variable to set for a cache directory, for the message shown when
 /// there is none.
-pub const CACHE_VAR: &str = if cfg!(windows) { CACHE.windows } else { "HOME" };
+pub const CACHE_DIR_VAR: &str = if cfg!(windows) { CACHE.windows } else { "HOME" };
 
 impl Dirs {
     pub fn from_env() -> Self {
@@ -56,11 +56,11 @@ impl Dirs {
     /// returns; `windows` adds the Windows variables to the lookup.
     fn from_getenv(getenv: impl Fn(&str) -> Option<OsString>, windows: bool) -> Self {
         Self {
-            config: lookup(&getenv, &CONFIG, windows),
+            config_dir: lookup(&getenv, &CONFIG, windows),
             config_file: getenv("HL_CONFIG")
                 .filter(|p| !p.is_empty())
                 .map(PathBuf::from),
-            cache: lookup(&getenv, &CACHE, windows),
+            cache_dir: lookup(&getenv, &CACHE, windows),
         }
     }
 }
@@ -96,7 +96,7 @@ impl Config {
     /// a broken config never stops `hl` from printing.
     pub fn load(dirs: &Dirs, report: impl FnMut(Warning)) -> Option<Self> {
         Self::read(
-            path(dirs.config_file.as_deref(), dirs.config.as_deref())?,
+            config_file_path(dirs.config_file.as_deref(), dirs.config_dir.as_deref())?,
             report,
         )
     }
@@ -110,7 +110,7 @@ impl Config {
             Err(e) => {
                 report(Warning::File {
                     path,
-                    message: describe(&e),
+                    message: describe_io_error(&e),
                 });
                 return None;
             }
@@ -142,7 +142,10 @@ impl Config {
 
 /// The config file and whether it was given explicitly: `hl_config` (from
 /// `HL_CONFIG`) if set, else `config.toml` in `config_dir`.
-fn path(hl_config: Option<&Path>, config_dir: Option<&Path>) -> Option<(PathBuf, bool)> {
+fn config_file_path(
+    hl_config: Option<&Path>,
+    config_dir: Option<&Path>,
+) -> Option<(PathBuf, bool)> {
     if let Some(path) = hl_config {
         return Some((path.to_path_buf(), true));
     }
@@ -193,16 +196,16 @@ mod tests {
                 ],
                 windows,
             );
-            assert_eq!(dirs.config, Some(p("/xdg/config/hl")), "{windows}");
-            assert_eq!(dirs.cache, Some(p("/xdg/cache/hl")), "{windows}");
+            assert_eq!(dirs.config_dir, Some(p("/xdg/config/hl")), "{windows}");
+            assert_eq!(dirs.cache_dir, Some(p("/xdg/cache/hl")), "{windows}");
         }
     }
 
     #[test]
     fn falls_back_to_home_without_xdg_dirs() {
         let dirs = dirs_with(&[("HOME", abs("/home/u"))]);
-        assert_eq!(dirs.config, Some(p("/home/u/.config/hl")));
-        assert_eq!(dirs.cache, Some(p("/home/u/.cache/hl")));
+        assert_eq!(dirs.config_dir, Some(p("/home/u/.config/hl")));
+        assert_eq!(dirs.cache_dir, Some(p("/home/u/.cache/hl")));
     }
 
     #[test]
@@ -213,12 +216,12 @@ mod tests {
             ("HOME", abs("/home/u")),
         ];
         let dirs = dirs_on(&vars, true);
-        assert_eq!(dirs.config, Some(p("/appdata/hl")));
-        assert_eq!(dirs.cache, Some(p("/localappdata/hl")));
+        assert_eq!(dirs.config_dir, Some(p("/appdata/hl")));
+        assert_eq!(dirs.cache_dir, Some(p("/localappdata/hl")));
 
         let dirs = dirs_on(&vars, false);
-        assert_eq!(dirs.config, Some(p("/home/u/.config/hl")));
-        assert_eq!(dirs.cache, Some(p("/home/u/.cache/hl")));
+        assert_eq!(dirs.config_dir, Some(p("/home/u/.config/hl")));
+        assert_eq!(dirs.cache_dir, Some(p("/home/u/.cache/hl")));
     }
 
     /// The XDG spec says relative paths are invalid and must be ignored; the
@@ -235,8 +238,8 @@ mod tests {
             ];
             for windows in [false, true] {
                 let dirs = dirs_on(&vars, windows);
-                assert_eq!(dirs.config, Some(p("/home/u/.config/hl")), "{value:?}");
-                assert_eq!(dirs.cache, Some(p("/home/u/.cache/hl")), "{value:?}");
+                assert_eq!(dirs.config_dir, Some(p("/home/u/.config/hl")), "{value:?}");
+                assert_eq!(dirs.cache_dir, Some(p("/home/u/.cache/hl")), "{value:?}");
             }
         }
     }
@@ -244,8 +247,8 @@ mod tests {
     #[test]
     fn has_no_dirs_without_home_or_xdg() {
         let dirs = dirs_on(&[], true);
-        assert_eq!(dirs.config, None);
-        assert_eq!(dirs.cache, None);
+        assert_eq!(dirs.config_dir, None);
+        assert_eq!(dirs.cache_dir, None);
 
         let rel = || "rel".to_string();
         let dirs = dirs_on(
@@ -257,8 +260,8 @@ mod tests {
             ],
             true,
         );
-        assert_eq!(dirs.config, None);
-        assert_eq!(dirs.cache, None);
+        assert_eq!(dirs.config_dir, None);
+        assert_eq!(dirs.cache_dir, None);
     }
 
     /// Outside Windows the Windows variables mean nothing, even when HOME is
@@ -266,8 +269,8 @@ mod tests {
     #[test]
     fn ignores_appdata_outside_windows() {
         let dirs = dirs_with(&[("APPDATA", abs("/appdata")), ("LOCALAPPDATA", abs("/l"))]);
-        assert_eq!(dirs.config, None);
-        assert_eq!(dirs.cache, None);
+        assert_eq!(dirs.config_dir, None);
+        assert_eq!(dirs.cache_dir, None);
     }
 
     #[test]
@@ -284,11 +287,11 @@ mod tests {
         let dir = Path::new("/c/hl");
         let file = Path::new("/x/my.toml");
         assert_eq!(
-            path(Some(file), Some(dir)),
+            config_file_path(Some(file), Some(dir)),
             Some((PathBuf::from("/x/my.toml"), true))
         );
         assert_eq!(
-            path(Some(file), None),
+            config_file_path(Some(file), None),
             Some((PathBuf::from("/x/my.toml"), true))
         );
     }
@@ -297,10 +300,10 @@ mod tests {
     fn uses_the_config_dir_without_hl_config() {
         let dir = Path::new("/c/hl");
         assert_eq!(
-            path(None, Some(dir)),
+            config_file_path(None, Some(dir)),
             Some((PathBuf::from("/c/hl/config.toml"), false))
         );
-        assert_eq!(path(None, None), None);
+        assert_eq!(config_file_path(None, None), None);
     }
 
     #[test]
@@ -309,9 +312,9 @@ mod tests {
         let file = dir.path().join("my.toml");
         fs::write(&file, "color = \"never\"\n").unwrap();
         let dirs = Dirs {
-            config: Some(dir.path().join("nonexistent")),
+            config_dir: Some(dir.path().join("nonexistent")),
             config_file: Some(file.clone()),
-            cache: None,
+            cache_dir: None,
         };
         let config = Config::load(&dirs, |w| panic!("{w:?}")).unwrap();
         assert_eq!(config.path, file);

@@ -123,7 +123,7 @@ fn highlights_lines_printed_without_syntax_highlighting() {
     assert_eq!(lines[2..].concat(), b"3\n4\n5\n");
 }
 
-/// `-H` takes the same values as `-r`, which the unit tests of `parse_range`
+/// `-H` takes the same values as `-r`, which the unit tests of `parse_line_range`
 /// in `src/cli.rs` cover; this checks that `-H` uses it too.
 #[test]
 fn rejects_an_invalid_highlighted_line_with_status_2() {

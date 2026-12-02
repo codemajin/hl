@@ -20,8 +20,8 @@ use syntect::{
 use two_face::theme::LazyThemeSet;
 
 use crate::{
-    config::{CACHE_VAR, Dirs},
-    diag::{Warning, describe},
+    config::{CACHE_DIR_VAR, Dirs},
+    diag::{Warning, describe_io_error},
 };
 
 /// The theme used when none is chosen, or when the one chosen cannot be used.
@@ -76,7 +76,8 @@ pub enum CacheOutcome {
 /// Merges the custom syntaxes and writes them to the cache. The files that
 /// cannot be read go to `report`.
 pub fn build_cache(dirs: &Dirs, mut report: impl FnMut(Warning)) -> Result<CacheOutcome> {
-    let path = cache_path(dirs).ok_or_else(|| anyhow!("no cache directory (set {CACHE_VAR})"))?;
+    let path =
+        cache_path(dirs).ok_or_else(|| anyhow!("no cache directory (set {CACHE_DIR_VAR})"))?;
     let files = syntax_files(dirs, &mut report);
     if files.is_empty() {
         remove_cache(&path)?;
@@ -102,16 +103,16 @@ pub fn clear_cache(dirs: &Dirs) -> Result<()> {
 }
 
 fn syntax_dir(dirs: &Dirs) -> Option<PathBuf> {
-    Some(dirs.config.as_ref()?.join("syntaxes"))
+    Some(dirs.config_dir.as_ref()?.join("syntaxes"))
 }
 
 /// The directory of the custom themes, for `Themes::scan`.
 pub fn theme_dir(dirs: &Dirs) -> Option<PathBuf> {
-    Some(dirs.config.as_ref()?.join("themes"))
+    Some(dirs.config_dir.as_ref()?.join("themes"))
 }
 
 fn cache_path(dirs: &Dirs) -> Option<PathBuf> {
-    Some(dirs.cache.as_ref()?.join(CACHE_FILE_NAME))
+    Some(dirs.cache_dir.as_ref()?.join(CACHE_FILE_NAME))
 }
 
 fn syntax_files(dirs: &Dirs, report: &mut impl FnMut(Warning)) -> Vec<PathBuf> {
@@ -127,7 +128,7 @@ fn files_in(dir: &Path, extension: &str, report: &mut impl FnMut(Warning)) -> Ve
         Err(e) => {
             report(Warning::File {
                 path: dir.to_path_buf(),
-                message: describe(&e),
+                message: describe_io_error(&e),
             });
             return Vec::new();
         }
@@ -187,7 +188,7 @@ fn merge(files: &[PathBuf], report: &mut impl FnMut(Warning)) -> (SyntaxSet, usi
 }
 
 fn load_syntax(file: &Path) -> Result<SyntaxDefinition, String> {
-    let text = fs::read_to_string(file).map_err(|e| describe(&e))?;
+    let text = fs::read_to_string(file).map_err(|e| describe_io_error(&e))?;
     let name = file.file_stem().and_then(|s| s.to_str());
     SyntaxDefinition::load_from_str(&text, true, name).map_err(|e| e.to_string())
 }
@@ -369,7 +370,7 @@ impl Themes {
 
 fn load_theme(path: &Path) -> Result<Theme, String> {
     ThemeSet::get_theme(path).map_err(|e| match e {
-        syntect::LoadingError::Io(e) => describe(&e),
+        syntect::LoadingError::Io(e) => describe_io_error(&e),
         e => e.to_string(),
     })
 }
@@ -423,9 +424,9 @@ contexts:
     /// `Dirs` with the config and cache directories under `root`.
     fn dirs_in(root: &Path) -> Dirs {
         Dirs {
-            config: Some(root.join("config")),
+            config_dir: Some(root.join("config")),
             config_file: None,
-            cache: Some(root.join("cache")),
+            cache_dir: Some(root.join("cache")),
         }
     }
 
@@ -592,14 +593,14 @@ contexts:
     #[test]
     fn build_cache_needs_a_cache_directory() {
         let dirs = Dirs {
-            config: None,
+            config_dir: None,
             config_file: None,
-            cache: None,
+            cache_dir: None,
         };
         let err = build_cache(&dirs, |w| panic!("{w:?}")).unwrap_err();
         assert_eq!(
             err.to_string(),
-            format!("no cache directory (set {CACHE_VAR})")
+            format!("no cache directory (set {CACHE_DIR_VAR})")
         );
         clear_cache(&dirs).unwrap();
     }

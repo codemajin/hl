@@ -43,11 +43,13 @@ const FIXED_CONTINUATION: &str = r"(?:[-+*%><=&|^\[(;,.:?]|/(?![/*]))";
 const SCALA: &str = "source.scala";
 /// The start of a lookahead for an annotation, `(?=@{{plainid}})`.
 const ANNOTATION_LOOKAHEAD: &str = "(?=@";
-/// The start and end of the annotation itself, `(@)({{alphaplainid}})`,
-/// which tell the expanded `alphaplainid`.
-const ANNOTATION: (&str, &str) = ("(@)(", ")");
+/// The start of the annotation itself, `(@)({{alphaplainid}})`. What lies
+/// between it and [`ANNOTATION_SUFFIX`] is the expanded `alphaplainid`.
+const ANNOTATION_PREFIX: &str = "(@)(";
+/// The end of the annotation itself, `(@)({{alphaplainid}})`.
+const ANNOTATION_SUFFIX: &str = ")";
 /// The end of the annotation with a qualified name, `(@)({{alphaplainid}})(\.)`.
-const QUALIFIED: &str = r"(\.)";
+const QUALIFIED_SUFFIX: &str = r"(\.)";
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -77,8 +79,8 @@ fn main() {
          check whether `:a@<` still hangs and update or remove build.rs"
     );
 
-    let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
-    dumps::dump_to_uncompressed_file(&builder.build(), out.join("syntaxes.bin"))
+    let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
+    dumps::dump_to_uncompressed_file(&builder.build(), out_dir.join("syntaxes.bin"))
         .expect("cannot write the syntax dump");
 }
 
@@ -119,22 +121,22 @@ fn fix_scala(syntax: &mut SyntaxDefinition) -> usize {
         .find_map(|m| {
             let regex = m.regex.regex_str();
             // `(@)({{alphaplainid}})(\.)` starts a qualified name instead.
-            if regex.ends_with(QUALIFIED) {
+            if regex.ends_with(QUALIFIED_SUFFIX) {
                 return None;
             }
             let alpha = regex
-                .strip_prefix(ANNOTATION.0)?
-                .strip_suffix(ANNOTATION.1)?;
+                .strip_prefix(ANNOTATION_PREFIX)?
+                .strip_suffix(ANNOTATION_SUFFIX)?;
             Some(alpha.to_owned())
         })
         .expect("the Scala syntax has the annotation `(@)({{alphaplainid}})`");
-    let plainid = format!("{ANNOTATION_LOOKAHEAD}(?:{alpha}|");
+    let plainid_lookahead = format!("{ANNOTATION_LOOKAHEAD}(?:{alpha}|");
     let fixed_regex = format!("{ANNOTATION_LOOKAHEAD}{alpha})");
 
     let mut fixed = 0;
     for m in match_patterns(syntax) {
         let regex = m.regex.regex_str();
-        if regex.starts_with(&plainid) {
+        if regex.starts_with(&plainid_lookahead) {
             m.regex = Regex::new(fixed_regex.clone());
             fixed += 1;
         } else {

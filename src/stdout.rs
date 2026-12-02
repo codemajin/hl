@@ -24,14 +24,14 @@ use std::{
 };
 
 /// The error of checking fd 1 before `main`, or 0 if it was open.
-static ERROR: AtomicI32 = AtomicI32::new(0);
+static STARTUP_ERRNO: AtomicI32 = AtomicI32::new(0);
 
 /// An error if stdout was closed when `hl` started. Platforms without the
 /// check always get `Ok`.
 pub fn check() -> io::Result<()> {
     #[cfg(windows)]
     windows::check()?;
-    match ERROR.load(Ordering::Relaxed) {
+    match STARTUP_ERRNO.load(Ordering::Relaxed) {
         0 => Ok(()),
         code => Err(io::Error::from_raw_os_error(code)),
     }
@@ -127,7 +127,7 @@ mod probe {
             let code = io::Error::last_os_error()
                 .raw_os_error()
                 .unwrap_or(libc::EBADF);
-            super::ERROR.store(code, Ordering::Relaxed);
+            super::STARTUP_ERRNO.store(code, Ordering::Relaxed);
         }
     }
 

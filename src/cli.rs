@@ -40,8 +40,8 @@ pub enum PagingWhen {
 impl PagingWhen {
     /// Whether to start a pager. Without a terminal there is nobody to page
     /// for, as with `--color=auto`.
-    pub fn should_page(self, tty: bool) -> bool {
-        self != Self::Never && tty
+    pub fn should_page(self, stdout_is_tty: bool) -> bool {
+        self != Self::Never && stdout_is_tty
     }
 }
 
@@ -99,12 +99,12 @@ pub struct Args {
 
     /// Print only lines N to M of each input (N:M, N:, :M or N). Earlier
     /// lines are still read so that highlighting stays correct.
-    #[arg(short = 'r', long, value_name = "N:M", value_parser = parse_range)]
+    #[arg(short = 'r', long, value_name = "N:M", value_parser = parse_line_range)]
     pub line_range: Option<LineRange>,
 
     /// Show lines N to M of each input with a background color, in the same
     /// forms as --line-range. Can be repeated. Only applies to colored output.
-    #[arg(short = 'H', long, value_name = "N:M", value_parser = parse_range)]
+    #[arg(short = 'H', long, value_name = "N:M", value_parser = parse_line_range)]
     pub highlight_line: Vec<LineRange>,
 
     /// Print a `==> FILE <==` header before each input.
@@ -381,7 +381,7 @@ fn apply_env(
             .clone()
             .try_get_matches_from([OsString::from("hl"), option])
         {
-            let message = format!("{}\n", env_message(name, &value, &e));
+            let message = format!("{}\n", invalid_env_message(name, &value, &e));
             return Err(clap::Error::raw(e.kind(), message).with_cmd(&cmd));
         }
         cmd = cmd.mut_arg(arg.get_id(), |arg| arg.default_value(value));
@@ -397,7 +397,7 @@ fn without_env(cmd: Command) -> Command {
 /// The message for the invalid `value` of the environment variable `name`,
 /// with the reason or the possible values from `err`, the error for the
 /// same value given to the option.
-fn env_message(name: &str, value: &OsStr, err: &clap::Error) -> String {
+fn invalid_env_message(name: &str, value: &OsStr, err: &clap::Error) -> String {
     let value = value.to_string_lossy();
     let mut message = format!("invalid value '{}' for {name}", escape_controls(&value));
     if let Some(reason) = err.source() {
@@ -443,7 +443,7 @@ fn apply_config(
                 let items = items.iter().filter_map(Value::as_str);
                 extras
                     .mappings
-                    .extend(items.filter_map(|item| parse_mapping(config, item, &mut warn)));
+                    .extend(items.filter_map(|item| parse_config_mapping(config, item, &mut warn)));
             }
             (Some(KeyKind::MapSyntax), _) => {
                 warn(format!("'{key}' must be an array of strings, ignoring it"));
@@ -519,7 +519,7 @@ fn parse_cli_mapping(s: &str) -> Result<UserMapping, String> {
 
 /// A `map-syntax` entry of the config file, or `None` with a warning passed
 /// to `warn`.
-fn parse_mapping(
+fn parse_config_mapping(
     config: &Config,
     item: &str,
     warn: &mut impl FnMut(String),
@@ -563,12 +563,12 @@ impl Args {
     /// Whether to color the output, given whether it goes to a terminal.
     /// `cat -v` style output is never highlighted, so it matches cat, unless
     /// `--strip-ansi=always` removes the escape sequences first.
-    pub fn should_color(&self, tty: bool) -> bool {
+    pub fn should_color(&self, stdout_is_tty: bool) -> bool {
         !self.visibility().any()
             && match self.color {
                 ColorWhen::Always => true,
                 ColorWhen::Never => false,
-                ColorWhen::Auto => tty,
+                ColorWhen::Auto => stdout_is_tty,
             }
     }
 
@@ -585,8 +585,8 @@ impl Args {
     /// Whether the syntaxes are needed. They are also loaded to report
     /// unknown languages given on the command line, even when nothing gets
     /// highlighted.
-    pub fn needs_syntaxes(&self, color: bool) -> bool {
-        color || self.language.is_some() || !self.map_syntax.is_empty()
+    pub fn needs_syntaxes(&self, colored: bool) -> bool {
+        colored || self.language.is_some() || !self.map_syntax.is_empty()
     }
 
     /// The syntax mappings from the config file, then the command line, so
@@ -626,11 +626,11 @@ impl Args {
         }
     }
 
-    /// The color depth, with `auto` resolved by `detected` (main passes
+    /// The color depth, with `auto` resolved by `detect` (main passes
     /// `color::detect_from_env`, so that only main reads the environment).
-    pub fn depth(&self, detected: impl FnOnce() -> Depth) -> Depth {
+    pub fn color_depth(&self, detect: impl FnOnce() -> Depth) -> Depth {
         match self.color_depth {
-            ColorDepth::Auto => detected(),
+            ColorDepth::Auto => detect(),
             ColorDepth::TrueColor => Depth::TrueColor,
             ColorDepth::Ansi256 => Depth::Ansi256,
         }
@@ -688,7 +688,7 @@ fn parse_size(s: &str) -> Result<u64, String> {
 /// Parses a line range such as `120:160`, `120:`, `:160` or `120`. The line
 /// numbers are written in ASCII digits only, so signs such as `+3` and
 /// spaces are rejected.
-fn parse_range(s: &str) -> Result<LineRange, String> {
+fn parse_line_range(s: &str) -> Result<LineRange, String> {
     let invalid = || format!("'{s}' is not a line range (e.g. 120:160)");
     let line = |n: &str| match n.parse() {
         // `u64::from_str` takes a leading `+`, which is not a line number.
@@ -829,7 +829,7 @@ mod tests {
         );
         let env = [("HL_MAX_SIZE", "2K"), ("HL_COLOR_DEPTH", "truecolor")];
         let argv = ["--max-size=3K", "--color-depth=auto"];
-        let detected = || Depth::TrueColor;
+        let detect = || Depth::TrueColor;
         let check = |config: Option<&Config>, env: &[_], argv: &[_], size, depth| {
             let (parsed, warnings) = parse(config, env, argv).unwrap();
             assert_eq!(warnings, Vec::<String>::new());
@@ -844,7 +844,7 @@ mod tests {
         check(Some(&config), &env, &[], 2 << 10, ColorDepth::TrueColor);
         check(Some(&config), &[], &[], 1 << 10, ColorDepth::Ansi256);
         check(None, &[], &[], 512 << 10, ColorDepth::Auto);
-        assert_eq!(args_in(&env, &argv).depth(detected), Depth::TrueColor);
+        assert_eq!(args_in(&env, &argv).color_depth(detect), Depth::TrueColor);
     }
 
     #[test]
@@ -949,19 +949,25 @@ mod tests {
     #[test]
     fn auto_depth_comes_from_the_detector() {
         for detected in [Depth::TrueColor, Depth::Ansi256] {
-            assert_eq!(args(&[]).depth(|| detected), detected);
-            assert_eq!(args(&["--color-depth=auto"]).depth(|| detected), detected);
+            assert_eq!(args(&[]).color_depth(|| detected), detected);
+            assert_eq!(
+                args(&["--color-depth=auto"]).color_depth(|| detected),
+                detected
+            );
         }
     }
 
     #[test]
     fn explicit_depth_ignores_the_detector() {
-        let detected = || -> Depth { panic!("the detector must not be called") };
+        let detect = || -> Depth { panic!("the detector must not be called") };
         assert_eq!(
-            args(&["--color-depth=truecolor"]).depth(detected),
+            args(&["--color-depth=truecolor"]).color_depth(detect),
             Depth::TrueColor
         );
-        assert_eq!(args(&["--color-depth=256"]).depth(detected), Depth::Ansi256);
+        assert_eq!(
+            args(&["--color-depth=256"]).color_depth(detect),
+            Depth::Ansi256
+        );
     }
 
     #[test]
@@ -1329,7 +1335,7 @@ mod tests {
         const START_AT_1: &str = "line numbers start at 1";
         let range = |first, last| Value(LineRange { first, last });
         check(
-            parse_range,
+            parse_line_range,
             &[
                 ("3", range(3, Some(3))),
                 ("2:5", range(2, Some(5))),
@@ -1362,9 +1368,9 @@ mod tests {
 
     proptest! {
         #[test]
-        fn parse_size_and_parse_range_do_not_panic(s in any::<String>()) {
+        fn parse_size_and_parse_line_range_do_not_panic(s in any::<String>()) {
             let _ = parse_size(&s);
-            let _ = parse_range(&s);
+            let _ = parse_line_range(&s);
         }
 
         #[test]
@@ -1387,10 +1393,10 @@ mod tests {
         }
 
         #[test]
-        fn parse_range_returns_a_range_in_order(
+        fn parse_line_range_returns_a_range_in_order(
             s in "[0-9+: -]{0,12}|[0-9]{0,21}:[0-9]{0,21}",
         ) {
-            if let Ok(range) = parse_range(&s) {
+            if let Ok(range) = parse_line_range(&s) {
                 let LineRange { first, last } = range;
                 prop_assert!(first >= 1, "{:?} -> {:?}", s, range);
                 prop_assert!(last.is_none_or(|last| last >= first), "{:?} -> {:?}", s, range);

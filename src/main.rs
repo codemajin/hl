@@ -27,7 +27,7 @@ use anyhow::{Result, anyhow, bail};
 use assets::{CacheOutcome, DEFAULT_THEME, ThemeError};
 use cli::{Args, Origin, PagingWhen, UserMapping};
 use config::{Config, Dirs};
-use diag::{Warning, describe, describe_error, escape_controls};
+use diag::{Warning, describe_error, describe_io_error, escape_controls};
 use highlight::{GiveUpReason, Highlighter, Limits, MappingPattern, Syntax, find_language};
 use lines::{LineHighlight, LineState};
 use pager::{Pager, PagerEnv, SpawnError};
@@ -68,19 +68,22 @@ fn run(args: &Args, dirs: &Dirs, stdout: &io::Result<()>) -> Result<ExitCode> {
         return Ok(code);
     }
 
-    let tty = io::stdout().is_terminal();
-    let color = args.should_color(tty);
+    let stdout_is_tty = io::stdout().is_terminal();
+    let colored = args.should_color(stdout_is_tty);
     let syntaxes = args
-        .needs_syntaxes(color)
+        .needs_syntaxes(colored)
         .then(|| Arc::new(assets::load_syntaxes(dirs, show_warning)));
-    let printer = build_printer(args, color, syntaxes, || load_theme(&args.theme, dirs))?;
+    let printer = build_printer(args, colored, syntaxes, || load_theme(&args.theme, dirs))?;
     let lines = build_line_state(args, printer.highlighter.as_ref());
     let pager_env = read_pager_env(|name| env::var_os(name));
     print_inputs(
         args,
         &printer,
         lines,
-        OutputMode { color, tty },
+        OutputMode {
+            colored,
+            stdout_is_tty,
+        },
         &pager_env,
         stdout,
     )
@@ -90,9 +93,9 @@ fn run(args: &Args, dirs: &Dirs, stdout: &io::Result<()>) -> Result<ExitCode> {
 #[derive(Debug, Clone, Copy)]
 struct OutputMode {
     /// Whether the output is colored.
-    color: bool,
+    colored: bool,
     /// Whether stdout is a terminal.
-    tty: bool,
+    stdout_is_tty: bool,
 }
 
 /// Runs the command that prints something other than the inputs
@@ -124,13 +127,13 @@ fn run_info_command(args: &Args, dirs: &Dirs, stdout: &io::Result<()>) -> Result
 /// output is highlighted.
 fn build_printer(
     args: &Args,
-    color: bool,
+    colored: bool,
     syntaxes: Option<Arc<SyntaxSet>>,
     theme: impl FnOnce() -> Theme,
 ) -> Result<Printer> {
-    let (forced, mappings) = match &syntaxes {
+    let (forced_syntax, mappings) = match &syntaxes {
         Some(syntaxes) => {
-            let forced = args
+            let forced_syntax = args
                 .language
                 .as_deref()
                 .map(|lang| {
@@ -139,24 +142,24 @@ fn build_printer(
                 })
                 .transpose()?;
             let mappings = resolve_mappings(syntaxes, args.mappings(), show_warning)?;
-            (forced, mappings)
+            (forced_syntax, mappings)
         }
         None => (None, Vec::new()),
     };
-    let highlighter = syntaxes.filter(|_| color).map(|syntaxes| {
+    let highlighter = syntaxes.filter(|_| colored).map(|syntaxes| {
         Highlighter::new(
             syntaxes,
             theme(),
-            args.depth(color::detect_from_env),
+            args.color_depth(color::detect_from_env),
             mappings,
         )
     });
     Ok(Printer {
         highlighter,
-        forced,
-        vis: args.visibility(),
+        forced_syntax,
+        visibility: args.visibility(),
         limits: args.limits(),
-        strip: args.should_strip_escapes(color),
+        strip_escapes: args.should_strip_escapes(colored),
     })
 }
 
@@ -228,7 +231,7 @@ fn show_warning(warning: Warning) {
 /// Shows a problem with an input that `print_all` went on after.
 fn show_problem(path: &Path, problem: Problem) {
     match problem {
-        Problem::Unreadable(e) => diag::warn(path, &describe(e)),
+        Problem::Unreadable(e) => diag::warn(path, &describe_io_error(e)),
         Problem::CannotHighlight(reason @ GiveUpReason::Failed(_)) => diag::warn(
             path,
             &format!("cannot highlight: {reason}, printing the rest as plain text"),
@@ -261,13 +264,16 @@ fn print_inputs(
     args: &Args,
     printer: &Printer,
     lines: LineState,
-    OutputMode { color, tty }: OutputMode,
+    OutputMode {
+        colored,
+        stdout_is_tty,
+    }: OutputMode,
     pager_env: &PagerEnv,
     stdout: &io::Result<()>,
 ) -> Result<ExitCode> {
     check_write(stdout)?;
-    let mut pager = start_pager(args.paging(), tty, pager_env)?;
-    if color && pager.is_none() {
+    let mut pager = start_pager(args.paging(), stdout_is_tty, pager_env)?;
+    if colored && pager.is_none() {
         stdout::enable_vt();
     }
     let mut out = TrackedWriter::new(BufWriter::new(match pager.as_mut() {
@@ -280,7 +286,7 @@ fn print_inputs(
     } else {
         args.files.clone()
     };
-    let headers = args.header.then(|| HeaderWriter::new(color));
+    let headers = args.header.then(|| HeaderWriter::new(colored));
     let limits = printer.limits;
     let open = |path| open_input(path, limits);
     let PrintOutcome {
@@ -318,14 +324,18 @@ fn read_pager_env(getenv: impl Fn(&str) -> Option<OsString>) -> PagerEnv {
     PagerEnv {
         pager: getenv("PAGER").and_then(|v| v.into_string().ok()),
         // An empty `LESS` gives `less` no options, so it counts as unset.
-        less_set: getenv("LESS").is_some_and(|v| !v.is_empty()),
+        less_is_set: getenv("LESS").is_some_and(|v| !v.is_empty()),
     }
 }
 
 /// Starts the pager that `pager_env` chooses, when `when` asks for one and
-/// `tty` tells that stdout is a terminal.
-fn start_pager(when: PagingWhen, tty: bool, pager_env: &PagerEnv) -> Result<Option<Pager>> {
-    if !when.should_page(tty) {
+/// `stdout_is_tty` tells that stdout is a terminal.
+fn start_pager(
+    when: PagingWhen,
+    stdout_is_tty: bool,
+    pager_env: &PagerEnv,
+) -> Result<Option<Pager>> {
+    if !when.should_page(stdout_is_tty) {
         return Ok(None);
     }
     pager_or_stdout(Pager::spawn(pager_env, when))
@@ -380,7 +390,7 @@ fn is_broken_pipe(err: &io::Error) -> bool {
 /// closed pipe (`hl ... | head`) is a normal way to stop reading.
 fn check_write(result: &io::Result<()>) -> Result<()> {
     match result {
-        Err(e) if !is_broken_pipe(e) => bail!("write error: {}", describe(e)),
+        Err(e) if !is_broken_pipe(e) => bail!("write error: {}", describe_io_error(e)),
         _ => Ok(()),
     }
 }
@@ -461,10 +471,10 @@ mod tests {
         cli::parse_with(None, argv, |_| None, |w| panic!("{w:?}")).unwrap()
     }
 
-    fn printer(argv: &[&str], color: bool) -> Result<Printer> {
+    fn printer(argv: &[&str], colored: bool) -> Result<Printer> {
         let parsed = args(argv);
-        let syntaxes = parsed.needs_syntaxes(color).then(bundled);
-        build_printer(&parsed, color, syntaxes, Theme::default)
+        let syntaxes = parsed.needs_syntaxes(colored).then(bundled);
+        build_printer(&parsed, colored, syntaxes, Theme::default)
     }
 
     fn highlighter() -> Highlighter {
@@ -473,8 +483,8 @@ mod tests {
 
     #[test]
     fn rejects_an_unknown_language() {
-        for color in [true, false] {
-            let err = printer(&["--language=nope"], color).unwrap_err();
+        for colored in [true, false] {
+            let err = printer(&["--language=nope"], colored).unwrap_err();
             assert_eq!(
                 err.to_string(),
                 "unknown language 'nope' (see --list-languages)"
@@ -524,10 +534,10 @@ mod tests {
 
     #[test]
     fn forces_the_language_even_without_color() {
-        for color in [true, false] {
-            let printer = printer(&["--language=rust"], color).unwrap();
-            assert_eq!(printer.forced.unwrap().name, "Rust");
-            assert_eq!(printer.highlighter.is_some(), color);
+        for colored in [true, false] {
+            let printer = printer(&["--language=rust"], colored).unwrap();
+            assert_eq!(printer.forced_syntax.unwrap().name, "Rust");
+            assert_eq!(printer.highlighter.is_some(), colored);
         }
     }
 
@@ -539,19 +549,19 @@ mod tests {
         })
         .unwrap();
         assert!(printer.highlighter.is_none());
-        assert!(printer.forced.is_none());
-        assert!(!printer.strip);
+        assert!(printer.forced_syntax.is_none());
+        assert!(!printer.strip_escapes);
     }
 
     #[test]
     fn highlights_and_strips_escapes_with_color() {
         let printer = printer(&[], true).unwrap();
         assert!(printer.highlighter.is_some());
-        assert!(printer.forced.is_none());
-        assert!(printer.strip);
+        assert!(printer.forced_syntax.is_none());
+        assert!(printer.strip_escapes);
 
         let printer = self::printer(&["--strip-ansi=never"], true).unwrap();
-        assert!(!printer.strip);
+        assert!(!printer.strip_escapes);
     }
 
     #[test]
@@ -578,20 +588,20 @@ mod tests {
     fn missing() -> PagerEnv {
         PagerEnv {
             pager: Some("hl-no-such-pager".into()),
-            less_set: false,
+            less_is_set: false,
         }
     }
 
     #[test]
     fn starts_no_pager_unless_asked_and_on_a_terminal() {
         // A missing pager would fail if it were started.
-        for (when, tty) in [
+        for (when, stdout_is_tty) in [
             (PagingWhen::Never, true),
             (PagingWhen::Always, false),
             (PagingWhen::Auto, false),
         ] {
-            let pager = start_pager(when, tty, &missing()).unwrap();
-            assert!(pager.is_none(), "{when:?}, tty {tty}");
+            let pager = start_pager(when, stdout_is_tty, &missing()).unwrap();
+            assert!(pager.is_none(), "{when:?}, stdout_is_tty {stdout_is_tty}");
         }
     }
 
@@ -628,7 +638,11 @@ mod tests {
     fn an_empty_less_counts_as_unset() {
         for (less, set) in [(None, false), (Some(""), false), (Some("-R"), true)] {
             let vars: Vec<_> = less.map(|v| ("LESS", v)).into_iter().collect();
-            assert_eq!(read_pager_env(getenv(&vars)).less_set, set, "LESS={less:?}");
+            assert_eq!(
+                read_pager_env(getenv(&vars)).less_is_set,
+                set,
+                "LESS={less:?}"
+            );
         }
     }
 
@@ -662,11 +676,11 @@ mod tests {
         let lines = build_line_state(&args, None);
         let quits = PagerEnv {
             pager: Some("sh -c 'exit 0'".into()),
-            less_set: false,
+            less_is_set: false,
         };
         let mode = OutputMode {
-            color: false,
-            tty: true,
+            colored: false,
+            stdout_is_tty: true,
         };
         let code = print_inputs(&args, &printer, lines, mode, &quits, &Ok(())).unwrap();
         assert_eq!(code, ExitCode::SUCCESS);

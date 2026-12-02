@@ -5,7 +5,7 @@ use std::{
     process::{Child, ChildStdin, Command, Stdio},
 };
 
-use crate::{cli::PagingWhen, diag::describe};
+use crate::{cli::PagingWhen, diag::describe_io_error};
 
 /// A running pager process whose stdin receives our output.
 ///
@@ -30,7 +30,7 @@ pub struct PagerEnv {
     /// The value of `$PAGER`.
     pub pager: Option<String>,
     /// Whether `$LESS` is set, so that `less` gets the user's options.
-    pub less_set: bool,
+    pub less_is_set: bool,
 }
 
 /// Why the pager could not be started.
@@ -54,7 +54,11 @@ impl fmt::Display for SpawnError {
                 "{DEFAULT_PAGER} not found, printing without a pager (set PAGER to choose one)"
             ),
             Self::Start { program, err } => {
-                write!(f, "failed to start pager '{program}': {}", describe(err))
+                write!(
+                    f,
+                    "failed to start pager '{program}': {}",
+                    describe_io_error(err)
+                )
             }
         }
     }
@@ -66,12 +70,13 @@ impl std::error::Error for SpawnError {}
 const DEFAULT_PAGER: &str = "less";
 
 impl Pager {
-    /// Starts the pager that `env` chooses (see [`command`]) for `--paging`
+    /// Starts the pager that `env` chooses (see [`pager_command`]) for `--paging`
     /// set to `when`.
     pub fn spawn(env: &PagerEnv, when: PagingWhen) -> Result<Self, SpawnError> {
-        let words = split(env.pager.as_deref().unwrap_or_default()).map_err(SpawnError::Parse)?;
+        let words =
+            split_words(env.pager.as_deref().unwrap_or_default()).map_err(SpawnError::Parse)?;
         let default = words.is_empty();
-        let (program, args) = command(words, env.less_set, when);
+        let (program, args) = pager_command(words, env.less_is_set, when);
         Self::start(&program, &args).map_err(|err| start_error(default, program, err))
     }
 
@@ -128,7 +133,7 @@ fn less_flags(when: PagingWhen) -> &'static str {
 /// `$PAGER` split into words: with the word splitting rules of the shell,
 /// or on Windows with those of [`split_windows`], where a backslash is the
 /// path separator rather than an escape.
-fn split(pager: &str) -> Result<Vec<String>, String> {
+fn split_words(pager: &str) -> Result<Vec<String>, String> {
     if cfg!(windows) {
         split_windows(pager)
     } else {
@@ -176,16 +181,16 @@ fn is_less(program: &str) -> bool {
 /// The program and arguments to run for the `words` of `$PAGER`, or `less`
 /// when there are none, for `--paging` set to `when`.
 ///
-/// A bare `less` (no arguments, `$LESS` unset as `less_set` tells) gets the
+/// A bare `less` (no arguments, `$LESS` unset as `less_is_set` tells) gets the
 /// same flags as the fallback; otherwise the user's own options are
 /// respected.
-fn command(words: Vec<String>, less_set: bool, when: PagingWhen) -> (String, Vec<String>) {
+fn pager_command(words: Vec<String>, less_is_set: bool, when: PagingWhen) -> (String, Vec<String>) {
     let mut words = words.into_iter();
     let Some(program) = words.next() else {
         return (DEFAULT_PAGER.into(), vec![less_flags(when).into()]);
     };
     let mut args: Vec<String> = words.collect();
-    if is_less(&program) && args.is_empty() && !less_set {
+    if is_less(&program) && args.is_empty() && !less_is_set {
         args.push(less_flags(when).into());
     }
     (program, args)
@@ -207,22 +212,22 @@ mod tests {
     fn env(pager: Option<&str>) -> PagerEnv {
         PagerEnv {
             pager: pager.map(Into::into),
-            less_set: false,
+            less_is_set: false,
         }
     }
 
     /// `$PAGER` set to `pager`, and `$LESS` set.
     fn env_with_less(pager: Option<&str>) -> PagerEnv {
         PagerEnv {
-            less_set: true,
+            less_is_set: true,
             ..env(pager)
         }
     }
 
     /// The command that `env` chooses.
     fn full(env: &PagerEnv, when: PagingWhen) -> Result<(String, Vec<String>), String> {
-        let words = split(env.pager.as_deref().unwrap_or_default())?;
-        Ok(command(words, env.less_set, when))
+        let words = split_words(env.pager.as_deref().unwrap_or_default())?;
+        Ok(pager_command(words, env.less_is_set, when))
     }
 
     /// The command for `$PAGER` set to `pager` and `$LESS` unset, unwrapped.

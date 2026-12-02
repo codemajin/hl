@@ -82,7 +82,7 @@ There are no cycles. `color`, `diag`, `encoding`, `escape` and `stdout` depend o
 
 1. When there is nothing to highlight and the escape sequences are kept, the input goes straight to `lines::write_plain`, which copies it like `cat`. This is the path of every run without colors, as when the output is a pipe. So does every run with `-v`, `-E` or `-T`, which `Printer::print` checks itself rather than relying on `Args::should_color` having turned colors off. A file over `--max-size`, and every input after one that got stuck (`Highlighter::has_stalled`), have nothing to highlight either.
 2. Otherwise the first 8 KB (`PEEK_BYTES`) are read in full. A pipe can return a few bytes per read, so deciding from the first read alone would give different output for the same bytes from a file and from a pipe.
-3. From those bytes `encoding::utf16_bom` finds a UTF-16 BOM, and a NUL byte or invalid UTF-8 makes the input binary. The syntax is chosen from the path and the first line (`Printer::choose_syntax`, `Highlighter::detect`).
+3. From those bytes `encoding::utf16_bom_endian` finds a UTF-16 BOM, and a NUL byte or invalid UTF-8 makes the input binary. The syntax is chosen from the path and the first line (`Printer::choose_syntax`, `Highlighter::detect`).
 4. The bytes already read are put back in front of the rest of the input (`Cursor::chain`), so nothing is lost. UTF-16 is decoded by `encoding::Utf16Decoder`, and the escape sequences are removed by `escape::StripEscapes` when asked. Both are readers, so the input is never held in memory as a whole.
 5. The result goes to `Highlighter::write`, or to `write_plain`.
 

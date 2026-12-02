@@ -65,7 +65,7 @@ pub fn escape_controls(s: &str) -> Cow<'_, str> {
 }
 
 /// `err` with its causes, as `context: cause`, each I/O error without its
-/// OS error code (see `describe`).
+/// OS error code (see `describe_io_error`).
 pub fn describe_error(err: &anyhow::Error) -> String {
     let mut out = String::new();
     for (i, cause) in err.chain().enumerate() {
@@ -73,7 +73,7 @@ pub fn describe_error(err: &anyhow::Error) -> String {
             out.push_str(": ");
         }
         match cause.downcast_ref::<io::Error>() {
-            Some(e) => out.push_str(&describe(e)),
+            Some(e) => out.push_str(&describe_io_error(e)),
             None => {
                 let _ = write!(out, "{cause}");
             }
@@ -83,7 +83,7 @@ pub fn describe_error(err: &anyhow::Error) -> String {
 }
 
 /// Strips the "(os error N)" suffix to match coreutils-style messages.
-pub fn describe(err: &io::Error) -> String {
+pub fn describe_io_error(err: &io::Error) -> String {
     let msg = err.to_string();
     match msg.find(" (os error") {
         Some(i) => msg[..i].to_string(),
@@ -96,10 +96,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn describe_strips_the_os_error_code() {
+    fn describe_io_error_strips_the_os_error_code() {
         let err = io::Error::from_raw_os_error(2);
         let full = err.to_string();
-        let msg = describe(&err);
+        let msg = describe_io_error(&err);
         assert!(
             full.starts_with(&msg) && full.contains("(os error 2)"),
             "{full}"
@@ -142,7 +142,7 @@ mod tests {
         assert!(msg.starts_with("dir/cache.bin: "), "{msg}");
         assert_eq!(
             &msg["dir/cache.bin: ".len()..],
-            describe(&io::Error::from_raw_os_error(2))
+            describe_io_error(&io::Error::from_raw_os_error(2))
         );
     }
 
@@ -153,8 +153,8 @@ mod tests {
     }
 
     #[test]
-    fn describe_keeps_other_messages() {
+    fn describe_io_error_keeps_other_messages() {
         let err = io::Error::other("custom");
-        assert_eq!(describe(&err), "custom");
+        assert_eq!(describe_io_error(&err), "custom");
     }
 }

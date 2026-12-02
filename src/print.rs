@@ -9,7 +9,7 @@ use std::{
 use crate::{
     color::{BOLD, RESET},
     diag::display_safe,
-    encoding::{Endian, UTF8_BOM, Utf16Decoder, is_utf8_prefix, utf16_bom},
+    encoding::{Endian, UTF8_BOM, Utf16Decoder, is_utf8_prefix, utf16_bom_endian},
     escape::StripEscapes,
     highlight::{GiveUpReason, Highlighter, Limits, Syntax},
     lines::{LineState, Visibility, write_plain},
@@ -78,7 +78,7 @@ pub fn print_all<'p, W: Write>(
         match result {
             Ok(()) => {}
             // The output is gone, so there is no point in reading more input.
-            Err(e) if out.failed() => {
+            Err(e) if out.has_failed() => {
                 return PrintOutcome {
                     input_failed,
                     write_error: Some(e),
@@ -111,7 +111,7 @@ impl<W: Write> TrackedWriter<W> {
         }
     }
 
-    pub fn failed(&self) -> bool {
+    pub fn has_failed(&self) -> bool {
         self.failed
     }
 
@@ -157,7 +157,7 @@ impl HeaderWriter {
         out: &mut impl Write,
         lines: &mut LineState,
     ) -> io::Result<()> {
-        lines.separate(out)?;
+        lines.end_unfinished_line(out)?;
         if self.printed {
             out.write_all(b"\n")?;
         }
@@ -194,13 +194,13 @@ pub struct Printer {
     /// `None` when the output is not colored.
     pub highlighter: Option<Highlighter>,
     /// The syntax given by `--language`.
-    pub forced: Option<Syntax>,
+    pub forced_syntax: Option<Syntax>,
     /// `-v`, `-E` and `-T`. With any of them, nothing is highlighted, even
     /// with a `highlighter`.
-    pub vis: Visibility,
+    pub visibility: Visibility,
     pub limits: Limits,
     /// Whether to remove the escape sequences of the input.
-    pub strip: bool,
+    pub strip_escapes: bool,
 }
 
 impl Printer {
@@ -223,9 +223,9 @@ impl Printer {
         let hl = self
             .highlighter
             .as_ref()
-            .filter(|hl| !too_large && !self.vis.any() && !hl.has_stalled());
-        if hl.is_none() && !self.strip {
-            return write_plain(reader, out, lines, self.vis);
+            .filter(|hl| !too_large && !self.visibility.any() && !hl.has_stalled());
+        if hl.is_none() && !self.strip_escapes {
+            return write_plain(reader, out, lines, self.visibility);
         }
         // A pipe may return only a few bytes per read, so the head is read in
         // full before anything is decided from it.
@@ -234,7 +234,7 @@ impl Printer {
             .by_ref()
             .take(PEEK_BYTES as u64)
             .read_to_end(&mut head)?;
-        let utf16 = utf16_bom(&head);
+        let utf16 = utf16_bom_endian(&head);
         let binary = utf16.is_none() && (head.contains(&0) || !is_utf8_prefix(&head));
         let target = match hl.filter(|_| !binary) {
             Some(hl) => Some((hl, self.choose_syntax(hl, &head, utf16, path)?)),
@@ -251,18 +251,22 @@ impl Printer {
             let rest = head.chain(reader);
             let decoded = BufReader::new(Utf16Decoder::new(rest, endian));
             return match target {
-                Some((hl, syntax)) => self.filtered(decoded, |r| {
+                Some((hl, syntax)) => self.with_filter(decoded, |r| {
                     self.highlight(hl, r, syntax, out, lines, &mut on_give_up)
                 }),
-                None => self.filtered(decoded, |mut r| write_plain(&mut r, out, lines, self.vis)),
+                None => self.with_filter(decoded, |mut r| {
+                    write_plain(&mut r, out, lines, self.visibility)
+                }),
             };
         }
         let rest = head.chain(reader);
         match target {
-            Some((hl, syntax)) => self.filtered(rest, |r| {
+            Some((hl, syntax)) => self.with_filter(rest, |r| {
                 self.highlight(hl, r, syntax, out, lines, &mut on_give_up)
             }),
-            None => self.filtered(rest, |mut r| write_plain(&mut r, out, lines, self.vis)),
+            None => self.with_filter(rest, |mut r| {
+                write_plain(&mut r, out, lines, self.visibility)
+            }),
         }
     }
 
@@ -280,7 +284,7 @@ impl Printer {
         };
         let line = head.split(|&b| b == b'\n').next().unwrap_or_default();
         let mut stripped = Vec::new();
-        let line = if self.strip {
+        let line = if self.strip_escapes {
             StripEscapes::new(line).read_to_end(&mut stripped)?;
             &stripped[..]
         } else {
@@ -290,12 +294,12 @@ impl Printer {
     }
 
     /// Runs `f` on `reader`, with the escape sequences removed when asked.
-    fn filtered<R: BufRead>(
+    fn with_filter<R: BufRead>(
         &self,
         reader: R,
         f: impl FnOnce(&mut dyn BufRead) -> io::Result<()>,
     ) -> io::Result<()> {
-        if self.strip {
+        if self.strip_escapes {
             f(&mut StripEscapes::new(reader))
         } else {
             let mut reader = reader;
@@ -324,7 +328,7 @@ impl Printer {
         utf16: Option<Endian>,
         path: Option<&Path>,
     ) -> io::Result<Syntax> {
-        if let Some(syntax) = &self.forced {
+        if let Some(syntax) = &self.forced_syntax {
             return Ok(syntax.clone());
         }
         Ok(hl.detect(path, &self.first_line(head, utf16)?))
@@ -353,13 +357,13 @@ mod tests {
     fn plain() -> Printer {
         Printer {
             highlighter: None,
-            forced: None,
-            vis: Visibility::default(),
+            forced_syntax: None,
+            visibility: Visibility::default(),
             limits: Limits {
                 max_input_bytes: None,
                 max_line_bytes: None,
             },
-            strip: false,
+            strip_escapes: false,
         }
     }
 
@@ -566,7 +570,7 @@ mod tests {
         assert!(!outcome.input_failed);
         let write_error = outcome.write_error;
         assert!(write_error.is_some_and(|e| e.kind() == io::ErrorKind::BrokenPipe));
-        assert!(out.failed());
+        assert!(out.has_failed());
         assert_eq!(opened, 1);
     }
 
@@ -581,7 +585,7 @@ mod tests {
             Highlighter::new(bundled(), Theme::default(), Depth::TrueColor, Vec::new());
         let printer = Printer {
             highlighter: Some(highlighter.with_stall_timeout(timeout)),
-            forced: Some(syntax),
+            forced_syntax: Some(syntax),
             ..plain()
         };
         let mut out = TrackedWriter::new(Vec::new());
@@ -630,7 +634,7 @@ mod tests {
 
     fn stripping(printer: Printer) -> Printer {
         Printer {
-            strip: true,
+            strip_escapes: true,
             ..printer
         }
     }
@@ -754,7 +758,7 @@ mod tests {
     #[test]
     fn shows_nonprinting_like_cat_a_even_with_a_highlighter() {
         let printer = Printer {
-            vis: Visibility {
+            visibility: Visibility {
                 nonprinting: true,
                 ends: true,
                 tabs: true,
@@ -836,7 +840,7 @@ mod tests {
     fn detects_a_shebang_split_across_reads() {
         let script = b"#!/usr/bin/env python3\nprint(1)\n";
         let python = Printer {
-            forced: find_language(&bundled(), "py"),
+            forced_syntax: find_language(&bundled(), "py"),
             ..colored()
         };
         let expected = print(&python, script, "script", false);
@@ -850,7 +854,7 @@ mod tests {
     #[test]
     fn detects_the_shebang_of_utf16_and_after_removing_escapes() {
         let python = Printer {
-            forced: find_language(&bundled(), "py"),
+            forced_syntax: find_language(&bundled(), "py"),
             ..colored()
         };
         let expected = print(&python, b"#!/usr/bin/env python3\n", "script", false);
@@ -866,7 +870,7 @@ mod tests {
         let rust = print(&colored(), RUST, "a.rs", false);
         assert_ne!(print(&colored(), RUST, "a.txt", false), rust);
         let forced = Printer {
-            forced: find_language(&bundled(), "rs"),
+            forced_syntax: find_language(&bundled(), "rs"),
             ..colored()
         };
         assert_eq!(print(&forced, RUST, "a.txt", false), rust);

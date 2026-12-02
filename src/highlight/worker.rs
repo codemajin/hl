@@ -167,7 +167,7 @@ pub(super) struct PendingLine {
     /// printing it plain.
     pub(super) raw: Vec<u8>,
     /// Whether the line starts with a BOM, which is printed before the colors.
-    pub(super) bom: bool,
+    pub(super) has_bom: bool,
 }
 
 /// What to do after printing what the worker has highlighted.
@@ -280,7 +280,7 @@ impl<'r> Pipeline<'r> {
             let print = lines.enter_chunk(&line.raw, out)?;
             match result {
                 Ok(escaped) if print => {
-                    if line.bom {
+                    if line.has_bom {
                         out.write_all(UTF8_BOM)?;
                     }
                     let newline = if line.raw.ends_with(b"\n") { "\n" } else { "" };

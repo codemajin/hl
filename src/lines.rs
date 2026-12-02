@@ -71,28 +71,28 @@ enum LinePosition {
 /// as it is.
 pub struct LineState {
     numbering: Numbering,
-    squeeze: bool,
+    squeeze_blank: bool,
     range: Option<LineRange>,
     highlight: Option<LineHighlight>,
     line_number: u64,
     /// Lines started in the current input.
     input_line_count: u64,
-    prev_blank: bool,
+    prev_was_blank: bool,
     /// Whether the current line was started with the highlight background.
     highlighted: bool,
     position: LinePosition,
 }
 
 impl LineState {
-    pub fn new(numbering: Numbering, squeeze: bool, range: Option<LineRange>) -> Self {
+    pub fn new(numbering: Numbering, squeeze_blank: bool, range: Option<LineRange>) -> Self {
         Self {
             numbering,
-            squeeze,
+            squeeze_blank,
             range,
             highlight: None,
             line_number: 0,
             input_line_count: 0,
-            prev_blank: false,
+            prev_was_blank: false,
             highlighted: false,
             position: LinePosition::LineStart,
         }
@@ -108,7 +108,7 @@ impl LineState {
     /// highlighting.
     pub fn is_passthrough(&self) -> bool {
         self.numbering == Numbering::None
-            && !self.squeeze
+            && !self.squeeze_blank
             && self.range.is_none()
             && self.highlight.is_none()
     }
@@ -135,7 +135,7 @@ impl LineState {
     /// the new input.
     pub fn start_input(&mut self, out: &mut impl Write) -> io::Result<()> {
         if self.range.is_some() {
-            self.separate(out)?;
+            self.end_unfinished_line(out)?;
             self.line_number = 0;
             self.input_line_count = 0;
         } else {
@@ -181,10 +181,10 @@ impl LineState {
                 return Ok(false);
             }
         }
-        if blank && self.squeeze && self.prev_blank {
+        if blank && self.squeeze_blank && self.prev_was_blank {
             return Ok(false);
         }
-        self.prev_blank = blank;
+        self.prev_was_blank = blank;
         if let Some(highlight) = &self.highlight
             && highlight.contains(self.input_line_count)
         {
@@ -203,12 +203,12 @@ impl LineState {
     /// Ends an unfinished line before something that is not part of the
     /// input (a header), so that it starts on its own line and squeezing
     /// does not reach across it.
-    pub fn separate(&mut self, out: &mut impl Write) -> io::Result<()> {
+    pub fn end_unfinished_line(&mut self, out: &mut impl Write) -> io::Result<()> {
         if self.position == (LinePosition::InLine { printing: true }) {
             out.write_all(b"\n")?;
         }
         self.position = LinePosition::LineStart;
-        self.prev_blank = false;
+        self.prev_was_blank = false;
         Ok(())
     }
 
@@ -256,19 +256,19 @@ pub fn write_plain(
     reader: &mut impl BufRead,
     out: &mut impl Write,
     lines: &mut LineState,
-    vis: Visibility,
+    visibility: Visibility,
 ) -> io::Result<()> {
-    write_plain_chunked(reader, out, lines, vis, CHUNK_BYTES)
+    write_plain_chunked(reader, out, lines, visibility, CHUNK_BYTES)
 }
 
 fn write_plain_chunked(
     reader: &mut impl BufRead,
     out: &mut impl Write,
     lines: &mut LineState,
-    vis: Visibility,
+    visibility: Visibility,
     max_bytes: usize,
 ) -> io::Result<()> {
-    if lines.is_passthrough() && !vis.any() {
+    if lines.is_passthrough() && !visibility.any() {
         return copy_through(reader, out, lines);
     }
     let mut buf = Vec::new();
@@ -283,8 +283,8 @@ fn write_plain_chunked(
         if !lines.enter_chunk(&buf, out)? {
             continue;
         }
-        if vis.any() {
-            write_visible(&buf, vis, out)?;
+        if visibility.any() {
+            write_visible(&buf, visibility, out)?;
         } else {
             lines.write_raw(&buf, out)?;
         }
@@ -375,21 +375,21 @@ fn with_filled_buf<T>(reader: &mut impl BufRead, f: impl FnOnce(&[u8]) -> T) -> 
 }
 
 /// Writes one line using `cat -v` / `-E` / `-T` notation.
-pub fn write_visible(line: &[u8], vis: Visibility, out: &mut impl Write) -> io::Result<()> {
+pub fn write_visible(line: &[u8], visibility: Visibility, out: &mut impl Write) -> io::Result<()> {
     let (body, newline) = match line.strip_suffix(b"\n") {
         Some(body) => (body, true),
         None => (line, false),
     };
     // Like coreutils 9.x, `-E` shows a CRLF ending as `^M$` even without `-v`.
     let (body, cr) = match body.strip_suffix(b"\r") {
-        Some(rest) if vis.ends && newline => (rest, true),
+        Some(rest) if visibility.ends && newline => (rest, true),
         _ => (body, false),
     };
     for &b in body {
         match b {
-            b'\t' if vis.tabs => out.write_all(b"^I")?,
+            b'\t' if visibility.tabs => out.write_all(b"^I")?,
             b'\t' => out.write_all(b"\t")?,
-            _ if vis.nonprinting => write_nonprinting(b, out)?,
+            _ if visibility.nonprinting => write_nonprinting(b, out)?,
             _ => out.write_all(&[b])?,
         }
     }
@@ -397,7 +397,7 @@ pub fn write_visible(line: &[u8], vis: Visibility, out: &mut impl Write) -> io::
         out.write_all(b"^M")?;
     }
     if newline {
-        if vis.ends {
+        if visibility.ends {
             out.write_all(b"$")?;
         }
         out.write_all(b"\n")?;
@@ -428,9 +428,9 @@ mod tests {
     use super::*;
     use crate::test_support::Chunked;
 
-    fn plain(input: &[u8], lines: &mut LineState, vis: Visibility) -> Vec<u8> {
+    fn plain(input: &[u8], lines: &mut LineState, visibility: Visibility) -> Vec<u8> {
         let mut out = Vec::new();
-        write_plain(&mut Cursor::new(input), &mut out, lines, vis).unwrap();
+        write_plain(&mut Cursor::new(input), &mut out, lines, visibility).unwrap();
         out
     }
 
@@ -449,7 +449,7 @@ mod tests {
     fn ends_a_line_left_open_by_passthrough_before_a_header() {
         let mut lines = numbered(Numbering::None, None);
         let mut out = plain(b"a\nb", &mut lines, Visibility::default());
-        lines.separate(&mut out).unwrap();
+        lines.end_unfinished_line(&mut out).unwrap();
         assert_eq!(out, b"a\nb\n");
     }
 
@@ -458,7 +458,7 @@ mod tests {
         for input in [&b"a\n"[..], b""] {
             let mut lines = numbered(Numbering::None, None);
             let mut out = plain(input, &mut lines, Visibility::default());
-            lines.separate(&mut out).unwrap();
+            lines.end_unfinished_line(&mut out).unwrap();
             assert_eq!(out, input, "input {input:?}");
         }
     }
@@ -661,13 +661,14 @@ mod tests {
             ("-E", Numbering::None, ends, CHUNK_BYTES),
             ("-E in chunks of 4", Numbering::None, ends, 4),
         ];
-        for (name, numbering, vis, max_bytes) in modes {
+        for (name, numbering, visibility, max_bytes) in modes {
             let run = |reader: Chunked| {
                 let mut out = Vec::new();
                 let mut lines = numbered(numbering, None);
                 // One byte per read, so each `fill_buf` is one read of `Chunked`.
                 let mut reader = BufReader::new(reader);
-                write_plain_chunked(&mut reader, &mut out, &mut lines, vis, max_bytes).map(|()| out)
+                write_plain_chunked(&mut reader, &mut out, &mut lines, visibility, max_bytes)
+                    .map(|()| out)
             };
             let expected = run(Chunked::one_byte(INPUT)).unwrap();
             // The last read is the one at the end of the input.
@@ -757,40 +758,56 @@ mod tests {
             ..Visibility::default()
         };
         let ends_and_tabs = Visibility { tabs: true, ..ends };
-        for (line, vis, expected) in [
+        for (line, visibility, expected) in [
             (&b"a\r"[..], ends, &b"a\r"[..]),
             (b"a\r\r\n", ends, b"a\r^M$\n"),
             (b"a\rb\n", ends, b"a\rb$\n"),
             (b"\t\r\n", ends_and_tabs, b"^I^M$\n"),
         ] {
             let mut out = Vec::new();
-            write_visible(line, vis, &mut out).unwrap();
+            write_visible(line, visibility, &mut out).unwrap();
             assert_eq!(out, expected, "line {line:?}");
         }
     }
 
     #[test]
     fn shows_line_ends_without_adding_a_newline() {
-        let vis = Visibility {
+        let visibility = Visibility {
             ends: true,
             ..Visibility::default()
         };
         let mut lines = numbered(Numbering::None, None);
-        assert_eq!(plain(b"a\r\nb", &mut lines, vis), b"a^M$\nb");
+        assert_eq!(plain(b"a\r\nb", &mut lines, visibility), b"a^M$\nb");
     }
-    fn chunked(input: &[u8], lines: &mut LineState, vis: Visibility, max_bytes: usize) -> Vec<u8> {
+    fn chunked(
+        input: &[u8],
+        lines: &mut LineState,
+        visibility: Visibility,
+        max_bytes: usize,
+    ) -> Vec<u8> {
         let mut out = Vec::new();
-        write_plain_chunked(&mut Cursor::new(input), &mut out, lines, vis, max_bytes).unwrap();
+        write_plain_chunked(
+            &mut Cursor::new(input),
+            &mut out,
+            lines,
+            visibility,
+            max_bytes,
+        )
+        .unwrap();
         out
     }
 
     /// Checks that reading in chunks of every small size gives the same
     /// output as reading each line at once.
-    fn assert_same_in_chunks(input: &[u8], new_lines: impl Fn() -> LineState, vis: Visibility) {
-        let whole = chunked(input, &mut new_lines(), vis, usize::MAX);
+    fn assert_same_in_chunks(
+        input: &[u8],
+        new_lines: impl Fn() -> LineState,
+        visibility: Visibility,
+    ) {
+        let whole = chunked(input, &mut new_lines(), visibility, usize::MAX);
         for max_bytes in 1..=5 {
             assert_eq!(
-                chunked(input, &mut new_lines(), vis, max_bytes),
+                chunked(input, &mut new_lines(), visibility, max_bytes),
                 whole,
                 "chunks of {max_bytes} bytes"
             );
@@ -819,23 +836,28 @@ mod tests {
 
     #[test]
     fn shows_nonprinting_characters_of_long_lines_read_in_chunks() {
-        let vis = Visibility {
+        let visibility = Visibility {
             nonprinting: true,
             ends: true,
             tabs: true,
         };
-        assert_same_in_chunks(LONG_LINES, || numbered(Numbering::None, None), vis);
+        assert_same_in_chunks(LONG_LINES, || numbered(Numbering::None, None), visibility);
     }
 
     #[test]
     fn shows_crlf_endings_split_by_chunks() {
-        let vis = Visibility {
+        let visibility = Visibility {
             ends: true,
             ..Visibility::default()
         };
-        assert_same_in_chunks(LONG_LINES, || numbered(Numbering::None, None), vis);
+        assert_same_in_chunks(LONG_LINES, || numbered(Numbering::None, None), visibility);
         assert_eq!(
-            chunked(b"abc\r\n", &mut numbered(Numbering::None, None), vis, 4),
+            chunked(
+                b"abc\r\n",
+                &mut numbered(Numbering::None, None),
+                visibility,
+                4
+            ),
             b"abc^M$\n"
         );
     }
