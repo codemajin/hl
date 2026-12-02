@@ -110,7 +110,7 @@ fn pages_the_output_on_a_terminal() {
     assert!(status.success(), "{status}: {terminal}");
     assert!(!terminal.contains("hl:"), "{terminal}");
     let paged = fs::read(dir.path().join("paged")).unwrap();
-    assert_eq!(crate::common::strip_ansi(&paged), fs::read(&input).unwrap());
+    assert_eq!(crate::common::strip_sgr(&paged), fs::read(&input).unwrap());
 }
 
 /// A pager that quits before reading everything, as `less` does when the

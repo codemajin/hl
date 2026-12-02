@@ -390,7 +390,7 @@ mod tests {
     use crate::{
         encoding::UTF8_BOM,
         lines::{LineHighlight, LineRange, Numbering},
-        test_support::{LOOPING_SYNTAX, bundled, custom_syntax, has_escape, strip_ansi},
+        test_support::{LOOPING_SYNTAX, bundled_syntaxes, custom_syntax, has_csi, strip_sgr},
     };
 
     fn highlighter(syntaxes: &Arc<SyntaxSet>, mappings: &[&str]) -> Highlighter {
@@ -417,7 +417,7 @@ mod tests {
 
     /// The name of the syntax detected for `path` and `first_line`.
     fn detect(mappings: &[&str], path: Option<&str>, first_line: &str) -> String {
-        let syntaxes = bundled();
+        let syntaxes = bundled_syntaxes();
         let hl = highlighter(&syntaxes, mappings);
         hl.detect(path.map(Path::new), first_line).name.clone()
     }
@@ -461,7 +461,7 @@ mod tests {
     fn detects_by_shebang_when_the_name_is_not_utf8() {
         use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
-        let syntaxes = bundled();
+        let syntaxes = bundled_syntaxes();
         let hl = highlighter(&syntaxes, &[]);
         let path = Path::new(OsStr::from_bytes(b"a.\xff"));
         let syntax = hl.detect(Some(path), "#!/bin/sh");
@@ -526,7 +526,7 @@ mod tests {
 
     #[test]
     fn finds_a_language_by_name_or_extension() {
-        let syntaxes = bundled();
+        let syntaxes = bundled_syntaxes();
         let name = |lang| find_language(&syntaxes, lang).map(|s| s.name.clone());
         assert_eq!(name("Rust"), Some("Rust".to_string()));
         assert_eq!(name("rust"), Some("Rust".to_string()));
@@ -557,7 +557,7 @@ mod tests {
     }
 
     #[test]
-    fn size_limit_is_exclusive() {
+    fn size_at_the_limit_is_not_exceeded() {
         let limits = |max_input_bytes| Limits {
             max_input_bytes,
             max_line_bytes: None,
@@ -574,7 +574,7 @@ mod tests {
 
     /// Highlights `input` as plain text.
     fn write(input: &[u8], lines: &mut LineState, limits: Limits, depth: Depth) -> Vec<u8> {
-        let syntaxes = bundled();
+        let syntaxes = bundled_syntaxes();
         let mut hl = highlighter(&syntaxes, &[]);
         hl.depth = depth;
         let mut out = Vec::new();
@@ -599,7 +599,7 @@ mod tests {
     #[test]
     fn resets_colors_before_each_newline() {
         let out = write_simple(b"a\nb\n", Numbering::All, NO_LIMITS);
-        assert_eq!(strip_ansi(&out), b"     1\ta\n     2\tb\n");
+        assert_eq!(strip_sgr(&out), b"     1\ta\n     2\tb\n");
         let out = String::from_utf8(out).unwrap();
         assert_eq!(out.matches("\x1b[0m\n").count(), 2, "{out:?}");
     }
@@ -619,7 +619,7 @@ mod tests {
     fn keeps_the_bom_in_front_of_the_colors() {
         let out = write_simple("\u{FEFF}a\n".as_bytes(), Numbering::None, NO_LIMITS);
         assert!(out.starts_with(UTF8_BOM), "{out:?}");
-        assert_eq!(strip_ansi(&out), "\u{FEFF}a\n".as_bytes());
+        assert_eq!(strip_sgr(&out), "\u{FEFF}a\n".as_bytes());
     }
 
     /// Only a BOM at the start of the input is kept out of syntect: one at
@@ -628,14 +628,14 @@ mod tests {
     fn highlights_a_bom_at_the_start_of_a_later_line() {
         let input = "a\n\u{FEFF}b\n".as_bytes();
         let out = write_simple(input, Numbering::None, NO_LIMITS);
-        assert_eq!(strip_ansi(&out), input);
+        assert_eq!(strip_sgr(&out), input);
         let second = &out[out.iter().position(|&b| b == b'\n').unwrap() + 1..];
         assert!(second.starts_with(b"\x1b["), "{out:?}");
         let bom = second
             .windows(UTF8_BOM.len())
             .position(|w| w == UTF8_BOM)
             .unwrap();
-        assert!(has_escape(&second[..bom]), "{out:?}");
+        assert!(has_csi(&second[..bom]), "{out:?}");
     }
 
     #[test]
@@ -646,7 +646,7 @@ mod tests {
         };
         let mut lines = LineState::new(Numbering::All, false, Some(range));
         let out = write(b"a\nb\nc\n", &mut lines, NO_LIMITS, Depth::TrueColor);
-        assert_eq!(strip_ansi(&out), b"     2\tb\n");
+        assert_eq!(strip_sgr(&out), b"     2\tb\n");
     }
 
     #[test]
@@ -656,7 +656,7 @@ mod tests {
             last: Some(2),
         };
         let mut lines = LineState::new(Numbering::None, false, Some(range));
-        let syntaxes = bundled();
+        let syntaxes = bundled_syntaxes();
         let hl = highlighter(&syntaxes, &[]);
         let mut reader = Cursor::new(&b"a\nb\nc\nd\n"[..]);
         let mut out = Vec::new();
@@ -669,7 +669,7 @@ mod tests {
             NO_LIMITS,
         )
         .unwrap();
-        assert_eq!(strip_ansi(&out), b"a\nb\n");
+        assert_eq!(strip_sgr(&out), b"a\nb\n");
         assert_eq!(reader.position(), 4, "read past the range");
     }
 
@@ -691,8 +691,8 @@ mod tests {
     #[test]
     fn applies_the_length_limit_to_a_last_line_without_newline() {
         let out = write_simple(b"abcd", Numbering::None, max_line_bytes(4));
-        assert!(has_escape(&out), "{out:?}");
-        assert_eq!(strip_ansi(&out), b"abcd");
+        assert!(has_csi(&out), "{out:?}");
+        assert_eq!(strip_sgr(&out), b"abcd");
         let out = write_simple(b"abcde", Numbering::None, max_line_bytes(4));
         assert_eq!(out, b"abcde");
     }
@@ -717,7 +717,7 @@ mod tests {
         };
         let out = write_simple(b"a\nb\n", Numbering::None, limits);
         let (first, rest) = out.split_at(out.len() - 2);
-        assert!(has_escape(first), "{out:?}");
+        assert!(has_csi(first), "{out:?}");
         assert_eq!(rest, b"b\n");
     }
 
@@ -725,13 +725,13 @@ mod tests {
     fn copies_the_rest_from_a_line_that_is_not_utf8() {
         let out = write_simple(b"a\n\xff\nc\n", Numbering::None, NO_LIMITS);
         let (first, rest) = out.split_at(out.len() - 4);
-        assert!(has_escape(first), "{out:?}");
+        assert!(has_csi(first), "{out:?}");
         assert_eq!(rest, b"\xff\nc\n");
     }
 
     /// Highlights `input` with line 2 shown with the background.
     fn write_highlighted(input: &[u8], limits: Limits, depth: Depth) -> String {
-        let syntaxes = bundled();
+        let syntaxes = bundled_syntaxes();
         let mut hl = highlighter(&syntaxes, &[]);
         hl.depth = depth;
         let highlight = LineHighlight {
@@ -782,7 +782,7 @@ mod tests {
 
     #[test]
     fn highlights_a_long_line_in_one_piece() {
-        let syntaxes = bundled();
+        let syntaxes = bundled_syntaxes();
         let sgr = highlighter(&syntaxes, &[]).line_highlight_sgr();
         let out = write_highlighted(b"a\nbbbbbbbbbb\nc\n", max_line_bytes(4), Depth::TrueColor);
         let lines: Vec<_> = out.split_inclusive('\n').collect();
@@ -792,7 +792,7 @@ mod tests {
 
     #[test]
     fn tints_the_background_without_a_line_highlight_color() {
-        let syntaxes = bundled();
+        let syntaxes = bundled_syntaxes();
         let mut hl = highlighter(&syntaxes, &[]);
         let theme = Arc::make_mut(&mut hl.theme);
         theme.settings.background = Some(Color::BLACK);
@@ -819,7 +819,7 @@ mod tests {
     /// Whether parsing `text` as `language` ends within `HANG_TIMEOUT`. The
     /// parser runs on a thread of its own, left behind if it hangs.
     fn parses_in_time(language: &str, text: &str) -> bool {
-        let syntaxes = bundled();
+        let syntaxes = bundled_syntaxes();
         let syntax = Syntax::new(&syntaxes, syntaxes.find_syntax_by_name(language).unwrap());
         let text = text.to_string();
         let (tx, rx) = mpsc::channel();
@@ -860,7 +860,7 @@ mod tests {
 
     #[test]
     fn javascript_still_continues_an_expression_on_the_next_line() {
-        let syntaxes = bundled();
+        let syntaxes = bundled_syntaxes();
         let js = syntaxes.find_syntax_by_name("JavaScript").unwrap();
         let scopes = |text: &str| {
             let mut state = syntect::parsing::ParseState::new(js);
@@ -896,7 +896,7 @@ mod tests {
 
     #[test]
     fn scala_still_reads_annotations_in_a_type() {
-        let syntaxes = bundled();
+        let syntaxes = bundled_syntaxes();
         let scala = syntaxes.find_syntax_by_name("Scala").unwrap();
         let scopes = |text: &str| {
             let mut state = syntect::parsing::ParseState::new(scala);
@@ -939,7 +939,7 @@ contexts:
         stall_timeout: Duration,
     ) -> (Vec<u8>, Vec<GiveUpReason>) {
         let syntax = custom_syntax(yaml);
-        let mut hl = highlighter(&bundled(), &[]);
+        let mut hl = highlighter(&bundled_syntaxes(), &[]);
         hl.stall_timeout = stall_timeout;
         let mut out = Vec::new();
         let mut reasons = Vec::new();
@@ -977,8 +977,8 @@ contexts:
         assert_eq!(reasons[0].to_string(), "a line took longer than 2s");
         let (highlighted, plain) = out.split_at(out.len() - "     3\tx\n     4\tc\n".len());
         assert_eq!(plain, b"     3\tx\n     4\tc\n", "{out:?}");
-        assert!(has_escape(highlighted), "{out:?}");
-        assert_eq!(strip_ansi(highlighted), b"     1\ta\n     2\tb\n");
+        assert!(has_csi(highlighted), "{out:?}");
+        assert_eq!(strip_sgr(highlighted), b"     1\ta\n     2\tb\n");
     }
 
     #[test]
@@ -997,7 +997,7 @@ contexts:
             let (out, reasons) =
                 write_custom(FAILING_SYNTAX, input, &mut lines, limits, STALL_TIMEOUT);
             assert_eq!(reasons.len(), 1, "{input:?}: {reasons:?}");
-            assert_eq!(strip_ansi(&out), input, "{input:?}: {out:?}");
+            assert_eq!(strip_sgr(&out), input, "{input:?}: {out:?}");
             assert!(out.ends_with(&input[2..]), "{input:?}: {out:?}");
         }
     }
@@ -1019,7 +1019,7 @@ contexts:
             STALL_TIMEOUT,
         );
         assert_eq!(reasons.len(), 1, "{reasons:?}");
-        assert_eq!(strip_ansi(&out), input.as_bytes());
+        assert_eq!(strip_sgr(&out), input.as_bytes());
         assert!(out.ends_with(plain.as_bytes()));
     }
 
@@ -1057,7 +1057,7 @@ contexts:
             STALL_TIMEOUT,
         );
         assert_eq!(reasons.len(), 1, "{reasons:?}");
-        assert_eq!(strip_ansi(&out), b"a\nx\n\nc\n");
+        assert_eq!(strip_sgr(&out), b"a\nx\n\nc\n");
         assert!(out.ends_with(b"x\n\nc\n"), "{out:?}");
     }
 
@@ -1066,7 +1066,7 @@ contexts:
         let line = "abcdefghij\n";
         let input = line.repeat(BATCH_LINES * (MAX_IN_FLIGHT + 2) + 3);
         let out = write_simple(input.as_bytes(), Numbering::None, NO_LIMITS);
-        assert_eq!(strip_ansi(&out), input.as_bytes());
+        assert_eq!(strip_sgr(&out), input.as_bytes());
         let out = String::from_utf8(out).unwrap();
         assert_eq!(out.matches("\x1b[0m\n").count(), input.lines().count());
     }
@@ -1080,7 +1080,7 @@ contexts:
             write!(s, "{n:>6}\t{line}").unwrap();
             s
         });
-        assert_eq!(strip_ansi(&out), expected.as_bytes());
+        assert_eq!(strip_sgr(&out), expected.as_bytes());
     }
 
     #[test]
@@ -1095,7 +1095,7 @@ contexts:
             s
         });
         let out = write(input.as_bytes(), &mut lines, NO_LIMITS, Depth::TrueColor);
-        assert_eq!(strip_ansi(&out), b"    70\t70\n    71\t71\n    72\t72\n");
+        assert_eq!(strip_sgr(&out), b"    70\t70\n    71\t71\n    72\t72\n");
     }
 
     #[test]
@@ -1104,7 +1104,7 @@ contexts:
         input.extend_from_slice(b"\xff\nz\n");
         let out = write_simple(&input, Numbering::None, NO_LIMITS);
         assert!(out.ends_with(b"a\x1b[0m\n\xff\nz\n"), "{out:?}");
-        assert_eq!(strip_ansi(&out), input);
+        assert_eq!(strip_sgr(&out), input);
     }
 
     /// `--list-languages` sorts the names ignoring case, so `beta` comes

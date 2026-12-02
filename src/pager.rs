@@ -225,43 +225,59 @@ mod tests {
     }
 
     /// The command that `env` chooses.
-    fn full(env: &PagerEnv, when: PagingWhen) -> Result<(String, Vec<String>), String> {
+    fn command_for(env: &PagerEnv, when: PagingWhen) -> Result<(String, Vec<String>), String> {
         let words = split_words(env.pager.as_deref().unwrap_or_default())?;
         Ok(pager_command(words, env.less_is_set, when))
     }
 
     /// The command for `$PAGER` set to `pager` and `$LESS` unset, unwrapped.
-    fn cmd(pager: Option<&str>, when: PagingWhen) -> (String, Vec<String>) {
-        full(&env(pager), when).unwrap()
+    fn command_without_less(pager: Option<&str>, when: PagingWhen) -> (String, Vec<String>) {
+        command_for(&env(pager), when).unwrap()
     }
 
-    fn words(program: &str, args: &[&str]) -> (String, Vec<String>) {
+    /// A command as `pager_command` returns it: `program` with `args`.
+    fn program_and_args(program: &str, args: &[&str]) -> (String, Vec<String>) {
         (program.into(), args.iter().map(|&a| a.into()).collect())
     }
 
     #[test]
     fn falls_back_to_less() {
-        assert_eq!(cmd(None, Always), words("less", &["-RX"]));
-        assert_eq!(cmd(None, Auto), words("less", &["-RFX"]));
-        assert_eq!(cmd(Some(""), Auto), words("less", &["-RFX"]));
-        assert_eq!(cmd(Some(" \t"), Always), words("less", &["-RX"]));
+        assert_eq!(
+            command_without_less(None, Always),
+            program_and_args("less", &["-RX"])
+        );
+        assert_eq!(
+            command_without_less(None, Auto),
+            program_and_args("less", &["-RFX"])
+        );
+        assert_eq!(
+            command_without_less(Some(""), Auto),
+            program_and_args("less", &["-RFX"])
+        );
+        assert_eq!(
+            command_without_less(Some(" \t"), Always),
+            program_and_args("less", &["-RX"])
+        );
         // The fallback is the same with `$LESS` set.
         assert_eq!(
-            full(&env_with_less(None), Auto).unwrap(),
-            words("less", &["-RFX"])
+            command_for(&env_with_less(None), Auto).unwrap(),
+            program_and_args("less", &["-RFX"])
         );
     }
 
     #[test]
     fn pager_is_split_into_words() {
-        assert_eq!(cmd(Some("more"), Auto), words("more", &[]));
         assert_eq!(
-            cmd(Some("  less  -R   -S "), Auto),
-            words("less", &["-R", "-S"])
+            command_without_less(Some("more"), Auto),
+            program_and_args("more", &[])
         );
         assert_eq!(
-            cmd(Some(r#""/opt/my pager/bin/pg" -x"#), Always),
-            words("/opt/my pager/bin/pg", &["-x"])
+            command_without_less(Some("  less  -R   -S "), Auto),
+            program_and_args("less", &["-R", "-S"])
+        );
+        assert_eq!(
+            command_without_less(Some(r#""/opt/my pager/bin/pg" -x"#), Always),
+            program_and_args("/opt/my pager/bin/pg", &["-x"])
         );
     }
 
@@ -269,10 +285,13 @@ mod tests {
     #[test]
     fn pager_is_split_like_the_shell() {
         assert_eq!(
-            cmd(Some("sh -c 'exit 3'"), Always),
-            words("sh", &["-c", "exit 3"])
+            command_without_less(Some("sh -c 'exit 3'"), Always),
+            program_and_args("sh", &["-c", "exit 3"])
         );
-        assert_eq!(cmd(Some(r"a\ b c"), Always), words("a b", &["c"]));
+        assert_eq!(
+            command_without_less(Some(r"a\ b c"), Always),
+            program_and_args("a b", &["c"])
+        );
     }
 
     #[test]
@@ -296,18 +315,24 @@ mod tests {
     #[test]
     fn rejects_an_unclosed_quote() {
         let unclosed = env(Some(r#"sh -c "exit 3"#));
-        assert!(full(&unclosed, Always).is_err());
+        assert!(command_for(&unclosed, Always).is_err());
         let err = Pager::spawn(&unclosed, Always).unwrap_err();
         assert_eq!(err.to_string(), "invalid PAGER: missing closing quote");
     }
 
     #[test]
     fn bare_less_gets_the_default_flags() {
-        assert_eq!(cmd(Some("less"), Always), words("less", &["-RX"]));
-        assert_eq!(cmd(Some("less"), Auto), words("less", &["-RFX"]));
         assert_eq!(
-            cmd(Some("/usr/bin/less"), Auto),
-            words("/usr/bin/less", &["-RFX"])
+            command_without_less(Some("less"), Always),
+            program_and_args("less", &["-RX"])
+        );
+        assert_eq!(
+            command_without_less(Some("less"), Auto),
+            program_and_args("less", &["-RFX"])
+        );
+        assert_eq!(
+            command_without_less(Some("/usr/bin/less"), Auto),
+            program_and_args("/usr/bin/less", &["-RFX"])
         );
     }
 
@@ -320,7 +345,7 @@ mod tests {
             r"C:\tools\less.exe",
             r#""C:\Program Files\less""#,
         ] {
-            let (_, args) = cmd(Some(pager), Auto);
+            let (_, args) = command_without_less(Some(pager), Auto);
             assert_eq!(args, ["-RFX"], "{pager}");
         }
     }
@@ -328,15 +353,24 @@ mod tests {
     #[test]
     fn respects_the_users_less_options() {
         // Arguments of its own.
-        assert_eq!(cmd(Some("less -S"), Auto), words("less", &["-S"]));
+        assert_eq!(
+            command_without_less(Some("less -S"), Auto),
+            program_and_args("less", &["-S"])
+        );
         // Options in `$LESS`.
         assert_eq!(
-            full(&env_with_less(Some("less")), Auto).unwrap(),
-            words("less", &[])
+            command_for(&env_with_less(Some("less")), Auto).unwrap(),
+            program_and_args("less", &[])
         );
         // Other programs, even with a similar name.
-        assert_eq!(cmd(Some("lesspipe"), Auto), words("lesspipe", &[]));
-        assert_eq!(cmd(Some("most"), Auto), words("most", &[]));
+        assert_eq!(
+            command_without_less(Some("lesspipe"), Auto),
+            program_and_args("lesspipe", &[])
+        );
+        assert_eq!(
+            command_without_less(Some("most"), Auto),
+            program_and_args("most", &[])
+        );
     }
 
     #[test]

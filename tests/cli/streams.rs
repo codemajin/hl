@@ -6,7 +6,7 @@ use std::fs;
 
 use crate::common::raw_hl;
 #[cfg(unix)]
-use crate::common::{files, fixture, strip_ansi, tempdir};
+use crate::common::{files, fixture, strip_sgr, tempdir};
 
 #[cfg(target_os = "linux")]
 #[test]
@@ -116,7 +116,7 @@ fn prints_the_input_when_warnings_cannot_be_written() {
         .unwrap();
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
-        strip_ansi(&output.stdout),
+        strip_sgr(&output.stdout),
         fs::read(fixture("sample.toml")).unwrap()
     );
 }

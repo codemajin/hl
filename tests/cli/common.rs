@@ -127,7 +127,7 @@ pub fn colored(cmd: &mut Command) -> Vec<u8> {
 
 /// Removes SGR escape sequences (`ESC [ ... m`). Panics on one without
 /// its `m`, which `hl` never writes, rather than dropping the rest.
-pub fn strip_ansi(bytes: &[u8]) -> Vec<u8> {
+pub fn strip_sgr(bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
@@ -145,7 +145,9 @@ pub fn strip_ansi(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-pub fn has_escape(bytes: &[u8]) -> bool {
+/// Whether `bytes` contain the start of a CSI sequence (`ESC [`), such as
+/// SGR. Any other escape is not looked for.
+pub fn has_csi(bytes: &[u8]) -> bool {
     bytes.windows(ESC.len()).any(|w| w == ESC.as_bytes())
 }
 

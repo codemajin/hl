@@ -4,14 +4,14 @@ use std::fs;
 
 use predicates::prelude::*;
 
-use crate::common::{NOT_FOUND, colored, fixture, hl, strip_ansi};
+use crate::common::{NOT_FOUND, colored, fixture, hl, strip_sgr};
 
 #[test]
 fn theme_long_option_selects_the_theme() {
     let default = colored(hl().arg(fixture("sample.toml")));
     let nord = colored(hl().args(["--theme", "Nord"]).arg(fixture("sample.toml")));
     assert_ne!(nord, default, "--theme Nord should change the colors");
-    assert_eq!(strip_ansi(&nord), fs::read(fixture("sample.toml")).unwrap());
+    assert_eq!(strip_sgr(&nord), fs::read(fixture("sample.toml")).unwrap());
 }
 
 #[test]

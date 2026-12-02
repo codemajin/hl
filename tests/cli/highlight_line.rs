@@ -3,7 +3,7 @@
 use assert_cmd::Command;
 use predicates::prelude::*;
 
-use crate::common::{colored, files, fixture, hl, lines_fixture, stdout, strip_ansi, tempdir};
+use crate::common::{colored, files, fixture, hl, lines_fixture, stdout, strip_sgr, tempdir};
 
 const BACKGROUND: &str = "\x1b[48;";
 
@@ -28,7 +28,7 @@ fn highlights_the_given_lines() {
     let dir = tempdir();
     let path = lines_fixture(dir.path());
     let out = colored(hl().args(["-H", "2"]).arg(&path));
-    assert_eq!(strip_ansi(&out), b"1\n2\n3\n4\n5\n");
+    assert_eq!(strip_sgr(&out), b"1\n2\n3\n4\n5\n");
     let lines: Vec<&[u8]> = out.split_inclusive(|&b| b == b'\n').collect();
     assert!(lines[1].starts_with(BACKGROUND.as_bytes()), "{out:?}");
     assert!(lines[1].ends_with(b"\x1b[0m\n"), "{out:?}");
@@ -89,7 +89,7 @@ fn highlights_the_lines_of_each_input() {
         .args(&files);
     let out = stdout(&mut cmd);
     assert_eq!(
-        strip_ansi(&out),
+        strip_sgr(&out),
         b"     1\ta1\n     2\ta2\n     3\ta3\n     4\tb1\n     5\tb2\n"
     );
     assert_eq!(highlighted_lines(&mut cmd), [2, 5]);
@@ -103,7 +103,7 @@ fn highlights_lines_within_a_line_range() {
     cmd.args(["--color", "always", "-n", "-r", "2:4", "-H", "1", "-H", "3"])
         .arg(&path);
     let out = stdout(&mut cmd);
-    assert_eq!(strip_ansi(&out), b"     2\t2\n     3\t3\n     4\t4\n");
+    assert_eq!(strip_sgr(&out), b"     2\t2\n     3\t3\n     4\t4\n");
     // The number is highlighted along with the line.
     let lines: Vec<&[u8]> = out.split_inclusive(|&b| b == b'\n').collect();
     assert!(lines[1].starts_with(BACKGROUND.as_bytes()), "{out:?}");
@@ -115,7 +115,7 @@ fn highlights_lines_printed_without_syntax_highlighting() {
     let dir = tempdir();
     let path = lines_fixture(dir.path());
     let out = colored(hl().args(["--max-size", "1", "-H", "2"]).arg(&path));
-    assert_eq!(strip_ansi(&out), b"1\n2\n3\n4\n5\n");
+    assert_eq!(strip_sgr(&out), b"1\n2\n3\n4\n5\n");
     let lines: Vec<&[u8]> = out.split_inclusive(|&b| b == b'\n').collect();
     assert_eq!(lines[0], b"1\n");
     assert!(lines[1].starts_with(BACKGROUND.as_bytes()), "{out:?}");

@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use crate::common::{files, has_escape, hl, strip_ansi, tempdir};
+use crate::common::{files, has_csi, hl, strip_sgr, tempdir};
 
 /// Runs `hl` on `input` with `args`, failing the test if it takes long or
 /// warns (as it does when a line takes longer than 3 seconds).
@@ -20,8 +20,8 @@ fn colored_in_time(args: &[&str], input: &str) -> Vec<u8> {
         .get_output()
         .stdout
         .clone();
-    assert!(has_escape(&out), "{out:?}");
-    assert_eq!(strip_ansi(&out), input.as_bytes());
+    assert!(has_csi(&out), "{out:?}");
+    assert_eq!(strip_sgr(&out), input.as_bytes());
     out
 }
 
@@ -49,8 +49,8 @@ fn highlights_a_comment_after_an_expression_in_a_javascript_file() {
         .get_output()
         .stdout
         .clone();
-    assert!(has_escape(&out), "{out:?}");
-    assert_eq!(strip_ansi(&out), b"x /*");
+    assert!(has_csi(&out), "{out:?}");
+    assert_eq!(strip_sgr(&out), b"x /*");
 }
 
 #[test]

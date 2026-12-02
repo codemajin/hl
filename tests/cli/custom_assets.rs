@@ -11,7 +11,7 @@ use assert_cmd::Command;
 use predicates::prelude::*;
 use tempfile::TempDir;
 
-use crate::common::{colored, files, fixture, has_escape, hl, stdout, strip_ansi, tempdir};
+use crate::common::{colored, files, fixture, has_csi, hl, stdout, strip_sgr, tempdir};
 
 /// A config directory for custom syntaxes and themes, with its own cache.
 struct Assets {
@@ -188,7 +188,7 @@ fn prints_the_rest_after_a_syntax_error() {
         .success()
         .get_output()
         .clone();
-    assert_eq!(strip_ansi(&out.stdout), b"a\nkw\nb\n");
+    assert_eq!(strip_sgr(&out.stdout), b"a\nkw\nb\n");
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert_eq!(
         stderr.matches("printing the rest as plain text").count(),
@@ -230,7 +230,7 @@ fn keeps_the_line_that_ends_highlighting_after_a_syntax_error() {
             .success()
             .get_output()
             .clone();
-        assert_eq!(strip_ansi(&out.stdout), input, "{args:?}");
+        assert_eq!(strip_sgr(&out.stdout), input, "{args:?}");
         let stderr = String::from_utf8(out.stderr).unwrap();
         assert_eq!(
             stderr.matches("printing the rest as plain text").count(),
@@ -273,11 +273,8 @@ fn prints_the_rest_plain_when_highlighting_hangs() {
     let stdout = out.stdout;
     let plain = b"     2\tx\n     3\tb\n";
     assert!(stdout.ends_with(plain), "{stdout:?}");
-    assert!(
-        has_escape(&stdout[..stdout.len() - plain.len()]),
-        "{stdout:?}"
-    );
-    assert_eq!(strip_ansi(&stdout), b"     1\ta\n     2\tx\n     3\tb\n");
+    assert!(has_csi(&stdout[..stdout.len() - plain.len()]), "{stdout:?}");
+    assert_eq!(strip_sgr(&stdout), b"     1\ta\n     2\tx\n     3\tb\n");
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(
         stderr.contains(
@@ -317,8 +314,8 @@ fn stops_highlighting_after_the_first_stall() {
     );
     let stdout = out.stdout;
     assert!(stdout.ends_with(b"x\nx\nx\n"), "{stdout:?}");
-    assert!(has_escape(&stdout[..stdout.len() - 6]), "{stdout:?}");
-    assert_eq!(strip_ansi(&stdout), b"a\nx\nx\nx\n");
+    assert!(has_csi(&stdout[..stdout.len() - 6]), "{stdout:?}");
+    assert_eq!(strip_sgr(&stdout), b"a\nx\nx\nx\n");
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert_eq!(stderr.matches("took longer than").count(), 1, "{stderr}");
     assert!(stderr.contains("a.loop: cannot highlight"), "{stderr}");

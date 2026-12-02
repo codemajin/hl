@@ -415,7 +415,7 @@ contexts:
 
     /// Runs `f` with a `report` that keeps the warnings, and returns them
     /// with what `f` returned.
-    fn collect<T>(f: impl FnOnce(&mut dyn FnMut(Warning)) -> T) -> (T, Vec<Warning>) {
+    fn collect_warnings<T>(f: impl FnOnce(&mut dyn FnMut(Warning)) -> T) -> (T, Vec<Warning>) {
         let mut warnings = Vec::new();
         let value = f(&mut |w| warnings.push(w));
         (value, warnings)
@@ -439,7 +439,7 @@ contexts:
         write(dir.path(), "tmTheme", "");
         fs::create_dir(dir.path().join("x.tmTheme")).unwrap();
         let (files, warnings) =
-            collect(|mut report| files_in(dir.path(), THEME_EXTENSION, &mut report));
+            collect_warnings(|mut report| files_in(dir.path(), THEME_EXTENSION, &mut report));
         assert_eq!(files, [a, b]);
         assert_eq!(warnings, []);
     }
@@ -449,7 +449,7 @@ contexts:
         let dir = tempdir();
         let missing = dir.path().join("missing");
         let (files, warnings) =
-            collect(|mut report| files_in(&missing, THEME_EXTENSION, &mut report));
+            collect_warnings(|mut report| files_in(&missing, THEME_EXTENSION, &mut report));
         assert_eq!(files, Vec::<PathBuf>::new());
         assert_eq!(warnings, []);
     }
@@ -460,7 +460,8 @@ contexts:
     fn unreadable_directory_warns() {
         let dir = tempdir();
         let file = write(dir.path(), "themes", "not a directory");
-        let (files, warnings) = collect(|mut report| files_in(&file, THEME_EXTENSION, &mut report));
+        let (files, warnings) =
+            collect_warnings(|mut report| files_in(&file, THEME_EXTENSION, &mut report));
         assert_eq!(files, Vec::<PathBuf>::new());
         assert!(
             matches!(&warnings[..], [Warning::File { path, .. }] if *path == file),
@@ -514,7 +515,7 @@ contexts:
             HLTEST_SYNTAX,
         );
         write(root.path(), "cache/syntaxes.bin", "not a cache");
-        let (merged, warnings) = collect(|report| load_syntaxes(&dirs, report));
+        let (merged, warnings) = collect_warnings(|report| load_syntaxes(&dirs, report));
         assert!(merged.find_syntax_by_name("HlTest").is_some());
         assert_eq!(
             warnings,
@@ -539,7 +540,7 @@ contexts:
             "config/syntaxes/Broken.sublime-syntax",
             "not: [a syntax",
         );
-        let (report, warnings) = collect(|report| build_cache(&dirs, report));
+        let (report, warnings) = collect_warnings(|report| build_cache(&dirs, report));
         assert!(matches!(
             report,
             Ok(CacheOutcome::Cached {
@@ -567,7 +568,7 @@ contexts:
             "config/syntaxes/HlTest.sublime-syntax",
             HLTEST_SYNTAX,
         );
-        let (report, warnings) = collect(|report| build_cache(&dirs, report));
+        let (report, warnings) = collect_warnings(|report| build_cache(&dirs, report));
         let Ok(CacheOutcome::Cached {
             added: 1,
             total: 1,
@@ -577,12 +578,12 @@ contexts:
             panic!("the syntax must be cached");
         };
         assert_eq!(warnings, []);
-        let (files, _) = collect(|mut report| syntax_files(&dirs, &mut report));
+        let (files, _) = collect_warnings(|mut report| syntax_files(&dirs, &mut report));
         let cached = read_cache(&path, &fingerprint(&files)).unwrap();
         assert!(cached.find_syntax_by_name("HlTest").is_some());
 
         // The cache is used, with no reminder to build it.
-        let (loaded, warnings) = collect(|report| load_syntaxes(&dirs, report));
+        let (loaded, warnings) = collect_warnings(|report| load_syntaxes(&dirs, report));
         assert!(loaded.find_syntax_by_name("HlTest").is_some());
         assert_eq!(warnings, []);
 

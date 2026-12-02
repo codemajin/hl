@@ -4,7 +4,7 @@
 use predicates::prelude::*;
 
 use crate::common::{
-    colored, files, fixture, has_escape, hl, hl_with_config, strip_ansi, tempdir, utf16_with_bom,
+    colored, files, fixture, has_csi, hl, hl_with_config, strip_sgr, tempdir, utf16_with_bom,
 };
 
 /// The issue's example, with an OSC title, a hyperlink and colors.
@@ -22,8 +22,8 @@ fn assert_no_input_escapes(out: &[u8]) {
 fn strips_escape_sequences_from_colored_input() {
     let out = colored(hl().args(["-l", "txt"]).write_stdin(ESCAPED_INPUT));
     assert_no_input_escapes(&out);
-    assert!(has_escape(&out), "the output should still be colored");
-    assert_eq!(strip_ansi(&out), b"ared\nlink\n");
+    assert!(has_csi(&out), "the output should still be colored");
+    assert_eq!(strip_sgr(&out), b"ared\nlink\n");
 }
 
 #[test]
@@ -63,7 +63,7 @@ fn strips_escape_sequences_after_highlighting_stops() {
             .write_stdin("ab\nabc\x1b[31mdef\x1b]0;t\x07\nx\x1b[0m\n"),
     );
     assert!(out.ends_with(b"abcdef\nx\n"), "{out:?}");
-    assert!(has_escape(&out[..out.len() - 9]), "{out:?}");
+    assert!(has_csi(&out[..out.len() - 9]), "{out:?}");
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn strips_escape_sequences_from_utf16_after_decoding() {
             .write_stdin(utf16_with_bom("a\x1b[31mb\x1b]0;t\x07\n", false)),
     );
     assert_no_input_escapes(&out);
-    assert_eq!(strip_ansi(&out), b"ab\n");
+    assert_eq!(strip_sgr(&out), b"ab\n");
 }
 
 #[test]
@@ -121,7 +121,7 @@ fn strips_c1_controls_encoded_in_utf8() {
         .success()
         .stdout("ared\n");
     let out = colored(hl().args(["-l", "txt"]).write_stdin(&input[..]));
-    assert_eq!(strip_ansi(&out), b"ared\n");
+    assert_eq!(strip_sgr(&out), b"ared\n");
     hl().write_stdin(&input[..])
         .assert()
         .success()
@@ -153,8 +153,8 @@ fn strips_c0_controls_but_keeps_raw_bytes() {
 #[test]
 fn strips_c0_controls_from_highlighted_input() {
     let out = colored(hl().args(["-l", "txt"]).write_stdin("a\x0eb\x07c\x08\n"));
-    assert!(has_escape(&out));
-    assert_eq!(strip_ansi(&out), b"abc\n");
+    assert!(has_csi(&out));
+    assert_eq!(strip_sgr(&out), b"abc\n");
 }
 
 /// A file name that sets the window title.

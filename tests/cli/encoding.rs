@@ -1,6 +1,6 @@
 //! Inputs that are not UTF-8: legacy encodings, UTF-16 and the UTF-8 BOM.
 
-use crate::common::{colored, files, has_escape, hl, stdout, strip_ansi, tempdir, utf16_with_bom};
+use crate::common::{colored, files, has_csi, hl, stdout, strip_sgr, tempdir, utf16_with_bom};
 
 /// "// 日本語" in `Shift_JIS` and EUC-JP, which are not valid UTF-8.
 const SJIS_COMMENT: &[u8] = b"// \x93\xfa\x96\x7b\x8c\xea\n";
@@ -31,7 +31,7 @@ fn stops_highlighting_at_a_non_utf8_line() {
     for opts in [&[][..], &["-n"], &["-sb"]] {
         let out = colored(hl().args(opts).args(&files));
         assert!(
-            has_escape(&out),
+            has_csi(&out),
             "hl {opts:?} should highlight the first lines"
         );
         assert!(
@@ -39,7 +39,7 @@ fn stops_highlighting_at_a_non_utf8_line() {
             "hl {opts:?} should not color the rest"
         );
         assert_eq!(
-            strip_ansi(&out),
+            strip_sgr(&out),
             stdout(hl().args(opts).args(&files)),
             "hl {opts:?} should print the same text as without color"
         );
@@ -64,7 +64,7 @@ fn highlights_utf16_as_utf8() {
         );
         assert_eq!(colored(hl().args(&utf16)), colored(hl().args(&utf8)));
         let numbered = colored(hl().arg("-n").args(&utf16));
-        assert_eq!(strip_ansi(&numbered), stdout(hl().arg("-n").args(&utf8)));
+        assert_eq!(strip_sgr(&numbered), stdout(hl().arg("-n").args(&utf8)));
     }
 }
 
@@ -85,7 +85,7 @@ fn replaces_broken_utf16_with_replacement_characters() {
         &[("broken-utf16.txt", b"\xff\xfea\x00\x00\xd8b\x00\n\x00x")],
     );
     let out = colored(hl().args(&path));
-    assert_eq!(strip_ansi(&out), "a\u{FFFD}b\n\u{FFFD}".as_bytes());
+    assert_eq!(strip_sgr(&out), "a\u{FFFD}b\n\u{FFFD}".as_bytes());
 }
 
 #[test]
@@ -141,8 +141,8 @@ fn highlights_a_nul_past_the_first_8_kb() {
     // The NUL is the first byte after the first 8 KB.
     let content = padded(PEEK_BYTES, b"\0");
     let out = colored_file(&content);
-    assert!(has_escape(&out));
-    assert_eq!(strip_ansi(&out), content);
+    assert!(has_csi(&out));
+    assert_eq!(strip_sgr(&out), content);
 }
 
 #[test]
@@ -150,8 +150,8 @@ fn highlights_a_character_cut_off_by_the_first_8_kb() {
     // "日" takes 3 bytes, the first 2 of them in the first 8 KB.
     let content = padded(PEEK_BYTES - 2, "日".as_bytes());
     let out = colored_file(&content);
-    assert!(has_escape(&out));
-    assert_eq!(strip_ansi(&out), content);
+    assert!(has_csi(&out));
+    assert_eq!(strip_sgr(&out), content);
 }
 
 #[test]
@@ -164,8 +164,8 @@ fn drops_the_utf8_bom_with_its_line() {
         .success()
         .stdout("fn main() {}\n");
     let out = colored(hl().args(["-r", "2:"]).args(&path));
-    assert!(has_escape(&out));
-    assert_eq!(strip_ansi(&out), b"fn main() {}\n");
+    assert!(has_csi(&out));
+    assert_eq!(strip_sgr(&out), b"fn main() {}\n");
 }
 
 #[test]
@@ -190,7 +190,7 @@ fn applies_line_options_to_utf16_after_converting_it() {
             );
         }
         let out = colored(hl().args(["-r", "2:3"]).args(&utf16));
-        assert_eq!(strip_ansi(&out), b"fn two() {}\nfn three() {}\n");
+        assert_eq!(strip_sgr(&out), b"fn two() {}\nfn three() {}\n");
         let out = colored(hl().args(["-H", "2"]).args(&utf16));
         let lines: Vec<&[u8]> = out.split_inclusive(|&b| b == b'\n').collect();
         assert!(lines[1].starts_with(b"\x1b[48;"), "{out:?}");

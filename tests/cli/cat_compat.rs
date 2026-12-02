@@ -5,7 +5,7 @@ use std::{
     sync::OnceLock,
 };
 
-use crate::common::{colored, files, has_escape, hl, stdout, strip_ansi, tempdir};
+use crate::common::{colored, files, has_csi, hl, stdout, strip_sgr, tempdir};
 
 #[test]
 fn numbers_lines_across_files() {
@@ -244,10 +244,10 @@ fn numbers_and_squeezes_lines_like_cat() {
         assert_eq!(plain(opts, &files), expected, "hl {opts:?}");
         let colored = colored(hl().args(opts).args(&files));
         assert!(
-            has_escape(&colored),
+            has_csi(&colored),
             "hl --color always {opts:?} should be highlighted"
         );
-        assert_eq!(strip_ansi(&colored), expected, "hl --color always {opts:?}");
+        assert_eq!(strip_sgr(&colored), expected, "hl --color always {opts:?}");
     }
 }
 

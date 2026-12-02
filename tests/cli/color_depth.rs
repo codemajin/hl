@@ -6,9 +6,7 @@ use std::fs;
 
 use predicates::prelude::*;
 
-use crate::common::{
-    ANSI256, TRUECOLOR, assert_depth, colored, fixture, has_escape, hl, strip_ansi,
-};
+use crate::common::{ANSI256, TRUECOLOR, assert_depth, colored, fixture, has_csi, hl, strip_sgr};
 
 #[test]
 fn uses_truecolor_when_colorterm_advertises_it() {
@@ -69,6 +67,6 @@ fn keeps_the_text_with_256_colors() {
         hl().args(["--color-depth", "256"])
             .arg(fixture("sample.rs")),
     );
-    assert!(has_escape(&out));
-    assert_eq!(strip_ansi(&out), content);
+    assert!(has_csi(&out));
+    assert_eq!(strip_sgr(&out), content);
 }

@@ -751,11 +751,11 @@ mod tests {
 
     /// Parses `argv` without a config or the environment.
     fn args(argv: &[&str]) -> Args {
-        args_in(&[], argv)
+        args_with_env(&[], argv)
     }
 
     /// Parses `argv` with only the environment variables `env`.
-    fn args_in(env: &[(&str, &str)], argv: &[&str]) -> Args {
+    fn args_with_env(env: &[(&str, &str)], argv: &[&str]) -> Args {
         parse(None, env, argv).unwrap().0
     }
 
@@ -766,7 +766,7 @@ mod tests {
     }
 
     /// `parse_config` for a config without bad entries.
-    fn args_with(config: &Config, argv: &[&str]) -> Args {
+    fn args_with_config(config: &Config, argv: &[&str]) -> Args {
         let (parsed, warnings) = parse_config(config, argv);
         assert_eq!(warnings, Vec::<String>::new());
         parsed
@@ -844,14 +844,17 @@ mod tests {
         check(Some(&config), &env, &[], 2 << 10, ColorDepth::TrueColor);
         check(Some(&config), &[], &[], 1 << 10, ColorDepth::Ansi256);
         check(None, &[], &[], 512 << 10, ColorDepth::Auto);
-        assert_eq!(args_in(&env, &argv).color_depth(detect), Depth::TrueColor);
+        assert_eq!(
+            args_with_env(&env, &argv).color_depth(detect),
+            Depth::TrueColor
+        );
     }
 
     #[test]
     fn env_sets_the_theme() {
-        assert_eq!(args_in(&[("HL_THEME", "Nord")], &[]).theme, "Nord");
+        assert_eq!(args_with_env(&[("HL_THEME", "Nord")], &[]).theme, "Nord");
         assert_eq!(
-            args_in(&[("HL_THEME", "Nord")], &["--theme=Dracula"]).theme,
+            args_with_env(&[("HL_THEME", "Nord")], &["--theme=Dracula"]).theme,
             "Dracula"
         );
     }
@@ -877,7 +880,7 @@ mod tests {
 
     #[test]
     fn env_value_replaced_by_the_command_line_is_not_checked() {
-        let args = args_in(&[("HL_MAX_SIZE", "abc")], &["--max-size", "1K"]);
+        let args = args_with_env(&[("HL_MAX_SIZE", "abc")], &["--max-size", "1K"]);
         assert_eq!(args.limits().max_input_bytes, Some(1 << 10));
     }
 
@@ -1015,12 +1018,15 @@ mod tests {
     #[test]
     fn config_sets_paging() {
         let auto = config(r#"paging = "auto""#);
-        assert_eq!(args_with(&auto, &[]).paging(), PagingWhen::Auto);
+        assert_eq!(args_with_config(&auto, &[]).paging(), PagingWhen::Auto);
         assert_eq!(
-            args_with(&auto, &["--paging=never"]).paging(),
+            args_with_config(&auto, &["--paging=never"]).paging(),
             PagingWhen::Never
         );
-        assert_eq!(args_with(&auto, &["-p"]).paging(), PagingWhen::Always);
+        assert_eq!(
+            args_with_config(&auto, &["-p"]).paging(),
+            PagingWhen::Always
+        );
     }
 
     #[test]
@@ -1044,9 +1050,9 @@ mod tests {
     #[test]
     fn config_sets_defaults() {
         let config = config(r#"color = "never""#);
-        assert_eq!(args_with(&config, &[]).color, ColorWhen::Never);
+        assert_eq!(args_with_config(&config, &[]).color, ColorWhen::Never);
         assert_eq!(
-            args_with(&config, &["--color=always"]).color,
+            args_with_config(&config, &["--color=always"]).color,
             ColorWhen::Always
         );
     }
@@ -1108,13 +1114,13 @@ mod tests {
             header = true
             ",
         );
-        let args = args_with(&on, &[]);
+        let args = args_with_config(&on, &[]);
         assert_eq!(args.numbering(), Numbering::All);
         assert!(args.squeeze_blank);
         assert!(args.header);
 
         let off = config("number = false\nheader = false");
-        let args = args_with(&off, &[]);
+        let args = args_with_config(&off, &[]);
         assert_eq!(args.numbering(), Numbering::None);
         assert!(!args.header);
     }
@@ -1128,7 +1134,7 @@ mod tests {
             header = true
             ",
         );
-        let cancelled = args_with(
+        let cancelled = args_with_config(
             &config,
             &["--no-number", "--no-squeeze-blank", "--no-header"],
         );
@@ -1137,7 +1143,7 @@ mod tests {
         assert!(!cancelled.header);
         // The last of a flag and its --no-* option wins.
         assert_eq!(
-            args_with(&config, &["--no-number", "-n"]).numbering(),
+            args_with_config(&config, &["--no-number", "-n"]).numbering(),
             Numbering::All
         );
         assert_eq!(args(&["-n", "--no-number"]).numbering(), Numbering::None);
@@ -1147,19 +1153,25 @@ mod tests {
     fn number_nonblank_wins_across_config_and_command_line() {
         let nonblank = config("number-nonblank = true");
         assert_eq!(
-            args_with(&nonblank, &["-n"]).numbering(),
+            args_with_config(&nonblank, &["-n"]).numbering(),
             Numbering::NonBlank
         );
         assert_eq!(
-            args_with(&nonblank, &["--no-number-nonblank", "-n"]).numbering(),
+            args_with_config(&nonblank, &["--no-number-nonblank", "-n"]).numbering(),
             Numbering::All
         );
         let number = config("number = true");
-        assert_eq!(args_with(&number, &["-b"]).numbering(), Numbering::NonBlank);
-        let both = config("number = true\nnumber-nonblank = true");
-        assert_eq!(args_with(&both, &[]).numbering(), Numbering::NonBlank);
         assert_eq!(
-            args_with(&both, &["--no-number-nonblank"]).numbering(),
+            args_with_config(&number, &["-b"]).numbering(),
+            Numbering::NonBlank
+        );
+        let both = config("number = true\nnumber-nonblank = true");
+        assert_eq!(
+            args_with_config(&both, &[]).numbering(),
+            Numbering::NonBlank
+        );
+        assert_eq!(
+            args_with_config(&both, &["--no-number-nonblank"]).numbering(),
             Numbering::All
         );
     }
@@ -1237,7 +1249,7 @@ mod tests {
     fn each_config_flag_turns_its_field_on() {
         for flag in ConfigFlag::ALL {
             assert_eq!(ConfigFlag::from_key(flag.key()), Some(flag));
-            let parsed = args_with(&config(&format!("{} = true", flag.key())), &[]);
+            let parsed = args_with_config(&config(&format!("{} = true", flag.key())), &[]);
             let fields = [
                 parsed.number,
                 parsed.number_nonblank,

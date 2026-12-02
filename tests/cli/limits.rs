@@ -8,7 +8,7 @@ use std::{
 
 use predicates::prelude::*;
 
-use crate::common::{colored, files, fixture, has_escape, hl, stdout, strip_ansi, tempdir};
+use crate::common::{colored, files, fixture, has_csi, hl, stdout, strip_sgr, tempdir};
 
 /// A JS file with a short line, a `long`-byte line and another short line.
 /// Returns the path, the head that should stay highlighted and the tail
@@ -28,10 +28,10 @@ fn assert_plain_from_long_line(out: &[u8], head: &[u8], tail: &[u8]) {
     );
     let colored = &out[..out.len() - tail.len()];
     assert!(
-        has_escape(colored),
+        has_csi(colored),
         "lines before the long line should be highlighted"
     );
-    assert_eq!(strip_ansi(colored), head);
+    assert_eq!(strip_sgr(colored), head);
 }
 
 #[test]
@@ -59,9 +59,9 @@ fn stops_highlighting_large_stdin_at_the_limit() {
     let tail = &input.as_bytes()[highlighted_lines * line.len()..];
     assert!(out.ends_with(tail));
     let colored = &out[..out.len() - tail.len()];
-    assert!(has_escape(colored));
+    assert!(has_csi(colored));
     assert_eq!(
-        strip_ansi(colored),
+        strip_sgr(colored),
         line.repeat(highlighted_lines).as_bytes()
     );
 }
@@ -136,12 +136,9 @@ fn keeps_numbering_and_squeezing_across_the_switch() {
                 .args(opts)
                 .args(&files),
         );
-        assert!(
-            has_escape(&out),
-            "hl {opts:?} should highlight the first line"
-        );
+        assert!(has_csi(&out), "hl {opts:?} should highlight the first line");
         assert_eq!(
-            strip_ansi(&out),
+            strip_sgr(&out),
             stdout(hl().args(opts).args(&files)),
             "hl {opts:?} should print the same text as without color"
         );

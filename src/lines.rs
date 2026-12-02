@@ -434,20 +434,20 @@ mod tests {
         out
     }
 
-    fn numbered(numbering: Numbering, range: Option<LineRange>) -> LineState {
+    fn line_state(numbering: Numbering, range: Option<LineRange>) -> LineState {
         LineState::new(numbering, false, range)
     }
 
     #[test]
     fn passes_bytes_through_unchanged() {
         let input = b"a\n\xffb";
-        let mut lines = numbered(Numbering::None, None);
+        let mut lines = line_state(Numbering::None, None);
         assert_eq!(plain(input, &mut lines, Visibility::default()), input);
     }
 
     #[test]
     fn ends_a_line_left_open_by_passthrough_before_a_header() {
-        let mut lines = numbered(Numbering::None, None);
+        let mut lines = line_state(Numbering::None, None);
         let mut out = plain(b"a\nb", &mut lines, Visibility::default());
         lines.end_unfinished_line(&mut out).unwrap();
         assert_eq!(out, b"a\nb\n");
@@ -456,7 +456,7 @@ mod tests {
     #[test]
     fn adds_nothing_after_a_finished_or_empty_passthrough() {
         for input in [&b"a\n"[..], b""] {
-            let mut lines = numbered(Numbering::None, None);
+            let mut lines = line_state(Numbering::None, None);
             let mut out = plain(input, &mut lines, Visibility::default());
             lines.end_unfinished_line(&mut out).unwrap();
             assert_eq!(out, input, "input {input:?}");
@@ -465,13 +465,13 @@ mod tests {
 
     #[test]
     fn writes_nothing_for_empty_input() {
-        let mut lines = numbered(Numbering::All, None);
+        let mut lines = line_state(Numbering::All, None);
         assert_eq!(plain(b"", &mut lines, Visibility::default()), b"");
     }
 
     #[test]
     fn numbers_every_line_and_keeps_a_missing_newline() {
-        let mut lines = numbered(Numbering::All, None);
+        let mut lines = line_state(Numbering::All, None);
         assert_eq!(
             plain(b"a\n\nb", &mut lines, Visibility::default()),
             b"     1\ta\n     2\t\n     3\tb"
@@ -480,7 +480,7 @@ mod tests {
 
     #[test]
     fn numbers_only_non_blank_lines() {
-        let mut lines = numbered(Numbering::NonBlank, None);
+        let mut lines = line_state(Numbering::NonBlank, None);
         assert_eq!(
             plain(b"a\n\nb\n", &mut lines, Visibility::default()),
             b"     1\ta\n\n     2\tb\n"
@@ -502,7 +502,7 @@ mod tests {
             first: 2,
             last: Some(3),
         };
-        let mut lines = numbered(Numbering::All, Some(range));
+        let mut lines = line_state(Numbering::All, Some(range));
         let mut reader = Cursor::new(&b"a\nb\nc\nd\n"[..]);
         let mut out = Vec::new();
         write_plain(&mut reader, &mut out, &mut lines, Visibility::default()).unwrap();
@@ -516,7 +516,7 @@ mod tests {
             first: 3,
             last: None,
         };
-        let mut lines = numbered(Numbering::All, Some(range));
+        let mut lines = line_state(Numbering::All, Some(range));
         assert_eq!(
             plain(b"a\nb\nc\nd\n", &mut lines, Visibility::default()),
             b"     3\tc\n     4\td\n"
@@ -525,7 +525,7 @@ mod tests {
 
     #[test]
     fn continues_an_unfinished_line_into_the_next_input() {
-        let mut lines = numbered(Numbering::All, None);
+        let mut lines = line_state(Numbering::All, None);
         let mut out = plain(b"a", &mut lines, Visibility::default());
         lines.start_input(&mut out).unwrap();
         out.extend(plain(b"b\n", &mut lines, Visibility::default()));
@@ -539,7 +539,7 @@ mod tests {
         }
     }
 
-    fn line(n: u64) -> LineRange {
+    fn single_line(n: u64) -> LineRange {
         LineRange {
             first: n,
             last: Some(n),
@@ -548,7 +548,8 @@ mod tests {
 
     #[test]
     fn highlights_the_line_and_its_number() {
-        let mut lines = numbered(Numbering::All, None).with_highlight(highlight(&[line(2)]));
+        let mut lines =
+            line_state(Numbering::All, None).with_highlight(highlight(&[single_line(2)]));
         assert_eq!(
             plain(b"a\nb\nc", &mut lines, Visibility::default()),
             b"     1\ta\n<bg>     2\tb\x1b[0m\n     3\tc"
@@ -557,7 +558,8 @@ mod tests {
 
     #[test]
     fn ends_the_highlight_on_a_line_without_newline() {
-        let mut lines = numbered(Numbering::None, None).with_highlight(highlight(&[line(1)]));
+        let mut lines =
+            line_state(Numbering::None, None).with_highlight(highlight(&[single_line(1)]));
         assert_eq!(
             plain(b"a", &mut lines, Visibility::default()),
             b"<bg>a\x1b[0m"
@@ -566,7 +568,8 @@ mod tests {
 
     #[test]
     fn resets_once_after_the_last_chunk_of_a_line() {
-        let mut lines = numbered(Numbering::None, None).with_highlight(highlight(&[line(1)]));
+        let mut lines =
+            line_state(Numbering::None, None).with_highlight(highlight(&[single_line(1)]));
         let mut out = Vec::new();
         for chunk in [&b"bb"[..], b"bb", b"b\n"] {
             assert!(lines.enter_chunk(chunk, &mut out).unwrap());
@@ -577,7 +580,8 @@ mod tests {
 
     #[test]
     fn resets_at_the_end_of_an_input_without_newline() {
-        let mut lines = numbered(Numbering::None, None).with_highlight(highlight(&[line(1)]));
+        let mut lines =
+            line_state(Numbering::None, None).with_highlight(highlight(&[single_line(1)]));
         let mut out = Vec::new();
         for chunk in [&b"bb"[..], b"bb"] {
             assert!(lines.enter_chunk(chunk, &mut out).unwrap());
@@ -589,7 +593,8 @@ mod tests {
 
     #[test]
     fn does_not_reset_at_the_end_of_an_input_without_highlight() {
-        let mut lines = numbered(Numbering::None, None).with_highlight(highlight(&[line(2)]));
+        let mut lines =
+            line_state(Numbering::None, None).with_highlight(highlight(&[single_line(2)]));
         let mut out = Vec::new();
         assert!(lines.enter_chunk(b"a", &mut out).unwrap());
         lines.write_raw(b"a", &mut out).unwrap();
@@ -608,7 +613,7 @@ mod tests {
             last: Some(4),
         };
         let mut lines = LineState::new(Numbering::None, true, Some(range))
-            .with_highlight(highlight(&[line(1), squeezed]));
+            .with_highlight(highlight(&[single_line(1), squeezed]));
         assert_eq!(
             plain(b"a\n\n\n\n", &mut lines, Visibility::default()),
             b"\n"
@@ -617,7 +622,8 @@ mod tests {
 
     #[test]
     fn highlights_the_lines_of_each_input() {
-        let mut lines = numbered(Numbering::All, None).with_highlight(highlight(&[line(2)]));
+        let mut lines =
+            line_state(Numbering::All, None).with_highlight(highlight(&[single_line(2)]));
         let mut out = Vec::new();
         for input in [&b"a\nb\n"[..], b"c\nd\n"] {
             lines.start_input(&mut out).unwrap();
@@ -631,7 +637,8 @@ mod tests {
 
     #[test]
     fn counts_an_unfinished_line_as_line_1_of_the_next_input() {
-        let mut lines = numbered(Numbering::None, None).with_highlight(highlight(&[line(2)]));
+        let mut lines =
+            line_state(Numbering::None, None).with_highlight(highlight(&[single_line(2)]));
         let mut out = Vec::new();
         for input in [&b"a"[..], b"b\nc\n"] {
             lines.start_input(&mut out).unwrap();
@@ -664,7 +671,7 @@ mod tests {
         for (name, numbering, visibility, max_bytes) in modes {
             let run = |reader: Chunked| {
                 let mut out = Vec::new();
-                let mut lines = numbered(numbering, None);
+                let mut lines = line_state(numbering, None);
                 // One byte per read, so each `fill_buf` is one read of `Chunked`.
                 let mut reader = BufReader::new(reader);
                 write_plain_chunked(&mut reader, &mut out, &mut lines, visibility, max_bytes)
@@ -776,7 +783,7 @@ mod tests {
             ends: true,
             ..Visibility::default()
         };
-        let mut lines = numbered(Numbering::None, None);
+        let mut lines = line_state(Numbering::None, None);
         assert_eq!(plain(b"a\r\nb", &mut lines, visibility), b"a^M$\nb");
     }
     fn chunked(
@@ -820,7 +827,7 @@ mod tests {
     fn numbers_long_lines_read_in_chunks() {
         assert_same_in_chunks(
             LONG_LINES,
-            || numbered(Numbering::All, None),
+            || line_state(Numbering::All, None),
             Visibility::default(),
         );
     }
@@ -841,7 +848,7 @@ mod tests {
             ends: true,
             tabs: true,
         };
-        assert_same_in_chunks(LONG_LINES, || numbered(Numbering::None, None), visibility);
+        assert_same_in_chunks(LONG_LINES, || line_state(Numbering::None, None), visibility);
     }
 
     #[test]
@@ -850,11 +857,11 @@ mod tests {
             ends: true,
             ..Visibility::default()
         };
-        assert_same_in_chunks(LONG_LINES, || numbered(Numbering::None, None), visibility);
+        assert_same_in_chunks(LONG_LINES, || line_state(Numbering::None, None), visibility);
         assert_eq!(
             chunked(
                 b"abc\r\n",
-                &mut numbered(Numbering::None, None),
+                &mut line_state(Numbering::None, None),
                 visibility,
                 4
             ),
@@ -868,10 +875,10 @@ mod tests {
             assert_same_in_chunks(
                 input,
                 || {
-                    numbered(Numbering::All, None).with_highlight(highlight(&[
-                        line(1),
-                        line(5),
-                        line(7),
+                    line_state(Numbering::All, None).with_highlight(highlight(&[
+                        single_line(1),
+                        single_line(5),
+                        single_line(7),
                     ]))
                 },
                 Visibility::default(),
@@ -887,7 +894,7 @@ mod tests {
         };
         assert_same_in_chunks(
             LONG_LINES,
-            || numbered(Numbering::All, Some(range)),
+            || line_state(Numbering::All, Some(range)),
             Visibility::default(),
         );
     }
@@ -933,7 +940,7 @@ mod tests {
         let input = vec![b'x'; 4 * CHUNK_BYTES + 1];
         let mut reader = Cursor::new(&input[..]);
         let mut out = LargestWrite::default();
-        let mut lines = numbered(Numbering::All, None);
+        let mut lines = line_state(Numbering::All, None);
         write_plain(&mut reader, &mut out, &mut lines, Visibility::default()).unwrap();
         assert_eq!(out.largest, CHUNK_BYTES);
         let mut expected = b"     1\t".to_vec();

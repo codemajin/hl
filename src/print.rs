@@ -350,7 +350,7 @@ mod tests {
         highlight::find_language,
         lines::Numbering,
         test_support::{
-            Chunked, LOOPING_SYNTAX, bundled, custom_syntax, has_escape, strip_ansi, utf16,
+            Chunked, LOOPING_SYNTAX, bundled_syntaxes, custom_syntax, has_csi, strip_sgr, utf16,
         },
     };
 
@@ -543,9 +543,9 @@ mod tests {
         assert_eq!(run.out, "==> a <==\n     1\tone\n");
     }
 
-    struct Broken;
+    struct BrokenPipeWriter;
 
-    impl Write for Broken {
+    impl Write for BrokenPipeWriter {
         fn write(&mut self, _: &[u8]) -> io::Result<usize> {
             Err(io::ErrorKind::BrokenPipe.into())
         }
@@ -563,7 +563,7 @@ mod tests {
             opened += 1;
             Ok(input("text\n"))
         };
-        let mut out = TrackedWriter::new(Broken);
+        let mut out = TrackedWriter::new(BrokenPipeWriter);
         let lines = LineState::new(Numbering::None, false, None);
         let report = |path: &Path, problem: Problem| panic!("{}: {problem:?}", path.display());
         let outcome = print_all(&inputs, open, &plain(), &mut out, lines, None, report);
@@ -581,8 +581,12 @@ mod tests {
         // first leaves a thread spinning.
         let timeout = Duration::from_secs(1);
         let syntax = custom_syntax(LOOPING_SYNTAX);
-        let highlighter =
-            Highlighter::new(bundled(), Theme::default(), Depth::TrueColor, Vec::new());
+        let highlighter = Highlighter::new(
+            bundled_syntaxes(),
+            Theme::default(),
+            Depth::TrueColor,
+            Vec::new(),
+        );
         let printer = Printer {
             highlighter: Some(highlighter.with_stall_timeout(timeout)),
             forced_syntax: Some(syntax),
@@ -623,7 +627,7 @@ mod tests {
     fn colored() -> Printer {
         Printer {
             highlighter: Some(Highlighter::new(
-                bundled(),
+                bundled_syntaxes(),
                 Theme::default(),
                 Depth::TrueColor,
                 Vec::new(),
@@ -699,8 +703,8 @@ mod tests {
     #[test]
     fn highlights_utf8() {
         let out = print(&colored(), RUST, "a.rs", false);
-        assert!(has_escape(&out), "{out:?}");
-        assert_eq!(strip_ansi(&out), RUST);
+        assert!(has_csi(&out), "{out:?}");
+        assert_eq!(strip_sgr(&out), RUST);
     }
 
     #[test]
@@ -725,8 +729,8 @@ mod tests {
     fn highlights_input_with_a_nul_past_the_first_8_kb() {
         let bytes = padded(PEEK_BYTES, b"\0");
         let out = print(&colored(), &bytes, "a.rs", false);
-        assert!(has_escape(&out));
-        assert_eq!(strip_ansi(&out), bytes);
+        assert!(has_csi(&out));
+        assert_eq!(strip_sgr(&out), bytes);
     }
 
     #[test]
@@ -746,8 +750,8 @@ mod tests {
         // "日" takes 3 bytes, so the first 8 KB end after 2 of them.
         let bytes = padded(PEEK_BYTES - 2, "日".as_bytes());
         let out = print(&colored(), &bytes, "a.rs", false);
-        assert!(has_escape(&out));
-        assert_eq!(strip_ansi(&out), bytes);
+        assert!(has_csi(&out));
+        assert_eq!(strip_sgr(&out), bytes);
     }
 
     #[test]
@@ -840,7 +844,7 @@ mod tests {
     fn detects_a_shebang_split_across_reads() {
         let script = b"#!/usr/bin/env python3\nprint(1)\n";
         let python = Printer {
-            forced_syntax: find_language(&bundled(), "py"),
+            forced_syntax: find_language(&bundled_syntaxes(), "py"),
             ..colored()
         };
         let expected = print(&python, script, "script", false);
@@ -854,7 +858,7 @@ mod tests {
     #[test]
     fn detects_the_shebang_of_utf16_and_after_removing_escapes() {
         let python = Printer {
-            forced_syntax: find_language(&bundled(), "py"),
+            forced_syntax: find_language(&bundled_syntaxes(), "py"),
             ..colored()
         };
         let expected = print(&python, b"#!/usr/bin/env python3\n", "script", false);
@@ -870,7 +874,7 @@ mod tests {
         let rust = print(&colored(), RUST, "a.rs", false);
         assert_ne!(print(&colored(), RUST, "a.txt", false), rust);
         let forced = Printer {
-            forced_syntax: find_language(&bundled(), "rs"),
+            forced_syntax: find_language(&bundled_syntaxes(), "rs"),
             ..colored()
         };
         assert_eq!(print(&forced, RUST, "a.txt", false), rust);

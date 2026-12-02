@@ -453,7 +453,7 @@ fn list_languages(dirs: &Dirs, out: &mut dyn Write) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{color::Depth, test_support::bundled};
+    use crate::{color::Depth, test_support::bundled_syntaxes};
 
     /// The `getenv` of an environment that holds only `vars`.
     fn getenv<'a>(vars: &'a [(&str, &str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
@@ -473,12 +473,17 @@ mod tests {
 
     fn printer(argv: &[&str], colored: bool) -> Result<Printer> {
         let parsed = args(argv);
-        let syntaxes = parsed.needs_syntaxes(colored).then(bundled);
+        let syntaxes = parsed.needs_syntaxes(colored).then(bundled_syntaxes);
         build_printer(&parsed, colored, syntaxes, Theme::default)
     }
 
     fn highlighter() -> Highlighter {
-        Highlighter::new(bundled(), Theme::default(), Depth::Ansi256, Vec::new())
+        Highlighter::new(
+            bundled_syntaxes(),
+            Theme::default(),
+            Depth::Ansi256,
+            Vec::new(),
+        )
     }
 
     #[test]
@@ -507,8 +512,10 @@ mod tests {
         let unknown = UserMapping::parse("*.x:no-such-language", origin).unwrap();
         let known = UserMapping::parse("*.y:Rust", Origin::CommandLine).unwrap();
         let mut warnings = Vec::new();
-        let resolved =
-            resolve_mappings(&bundled(), [&unknown, &known], |w| warnings.push(w)).unwrap();
+        let resolved = resolve_mappings(&bundled_syntaxes(), [&unknown, &known], |w| {
+            warnings.push(w);
+        })
+        .unwrap();
         assert_eq!(resolved.len(), 1);
         assert_eq!(resolved[0].1.name, "Rust");
         assert_eq!(
@@ -527,7 +534,8 @@ mod tests {
         let origin = Origin::ConfigFile(PathBuf::from("config.toml"));
         let mapping = UserMapping::parse("*.y:Rust", origin).unwrap();
         let mut warnings = Vec::new();
-        let resolved = resolve_mappings(&bundled(), [&mapping], |w| warnings.push(w)).unwrap();
+        let resolved =
+            resolve_mappings(&bundled_syntaxes(), [&mapping], |w| warnings.push(w)).unwrap();
         assert_eq!(resolved.len(), 1);
         assert_eq!(warnings, []);
     }
@@ -585,7 +593,7 @@ mod tests {
     }
 
     /// A `$PAGER` that is not installed.
-    fn missing() -> PagerEnv {
+    fn missing_pager_env() -> PagerEnv {
         PagerEnv {
             pager: Some("hl-no-such-pager".into()),
             less_is_set: false,
@@ -600,7 +608,7 @@ mod tests {
             (PagingWhen::Always, false),
             (PagingWhen::Auto, false),
         ] {
-            let pager = start_pager(when, stdout_is_tty, &missing()).unwrap();
+            let pager = start_pager(when, stdout_is_tty, &missing_pager_env()).unwrap();
             assert!(pager.is_none(), "{when:?}, stdout_is_tty {stdout_is_tty}");
         }
     }
@@ -624,7 +632,7 @@ mod tests {
     #[test]
     fn reports_a_pager_that_fails_to_start() {
         for when in [PagingWhen::Always, PagingWhen::Auto] {
-            let err = start_pager(when, true, &missing()).unwrap_err();
+            let err = start_pager(when, true, &missing_pager_env()).unwrap_err();
             let msg = err.to_string();
             assert!(
                 msg.starts_with("failed to start pager 'hl-no-such-pager': "),
@@ -647,7 +655,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_pager_from_pager() {
+    fn reads_the_pager_command_from_the_pager_var() {
         assert_eq!(read_pager_env(getenv(&[])).pager, None);
         let pager_env = read_pager_env(getenv(&[("PAGER", "less -S")]));
         assert_eq!(pager_env.pager.as_deref(), Some("less -S"));

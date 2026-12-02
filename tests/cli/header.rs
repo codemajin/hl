@@ -5,7 +5,7 @@ use std::{fs, path::PathBuf};
 use predicates::prelude::*;
 
 use crate::common::{
-    NOT_FOUND, files, fixture, fixtures_dir, hl, stdout, strip_ansi, tempdir, utf16_with_bom,
+    NOT_FOUND, files, fixture, fixtures_dir, hl, stdout, strip_sgr, tempdir, utf16_with_bom,
 };
 
 #[test]
@@ -71,7 +71,7 @@ fn starts_a_header_on_a_new_line() {
 /// Runs `hl --header` with `opts` and returns stdout without SGR sequences.
 fn header_output(opts: &[&str], files: &[PathBuf]) -> String {
     let out = stdout(hl().arg("--header").args(opts).args(files));
-    String::from_utf8(strip_ansi(&out)).unwrap()
+    String::from_utf8(strip_sgr(&out)).unwrap()
 }
 
 #[test]

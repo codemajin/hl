@@ -179,7 +179,7 @@ mod tests {
         }
     }
 
-    fn p(path: &str) -> PathBuf {
+    fn abs_path(path: &str) -> PathBuf {
         PathBuf::from(abs(path))
     }
 
@@ -196,16 +196,20 @@ mod tests {
                 ],
                 windows,
             );
-            assert_eq!(dirs.config_dir, Some(p("/xdg/config/hl")), "{windows}");
-            assert_eq!(dirs.cache_dir, Some(p("/xdg/cache/hl")), "{windows}");
+            assert_eq!(
+                dirs.config_dir,
+                Some(abs_path("/xdg/config/hl")),
+                "{windows}"
+            );
+            assert_eq!(dirs.cache_dir, Some(abs_path("/xdg/cache/hl")), "{windows}");
         }
     }
 
     #[test]
     fn falls_back_to_home_without_xdg_dirs() {
         let dirs = dirs_with(&[("HOME", abs("/home/u"))]);
-        assert_eq!(dirs.config_dir, Some(p("/home/u/.config/hl")));
-        assert_eq!(dirs.cache_dir, Some(p("/home/u/.cache/hl")));
+        assert_eq!(dirs.config_dir, Some(abs_path("/home/u/.config/hl")));
+        assert_eq!(dirs.cache_dir, Some(abs_path("/home/u/.cache/hl")));
     }
 
     #[test]
@@ -216,12 +220,12 @@ mod tests {
             ("HOME", abs("/home/u")),
         ];
         let dirs = dirs_on(&vars, true);
-        assert_eq!(dirs.config_dir, Some(p("/appdata/hl")));
-        assert_eq!(dirs.cache_dir, Some(p("/localappdata/hl")));
+        assert_eq!(dirs.config_dir, Some(abs_path("/appdata/hl")));
+        assert_eq!(dirs.cache_dir, Some(abs_path("/localappdata/hl")));
 
         let dirs = dirs_on(&vars, false);
-        assert_eq!(dirs.config_dir, Some(p("/home/u/.config/hl")));
-        assert_eq!(dirs.cache_dir, Some(p("/home/u/.cache/hl")));
+        assert_eq!(dirs.config_dir, Some(abs_path("/home/u/.config/hl")));
+        assert_eq!(dirs.cache_dir, Some(abs_path("/home/u/.cache/hl")));
     }
 
     /// The XDG spec says relative paths are invalid and must be ignored; the
@@ -238,8 +242,16 @@ mod tests {
             ];
             for windows in [false, true] {
                 let dirs = dirs_on(&vars, windows);
-                assert_eq!(dirs.config_dir, Some(p("/home/u/.config/hl")), "{value:?}");
-                assert_eq!(dirs.cache_dir, Some(p("/home/u/.cache/hl")), "{value:?}");
+                assert_eq!(
+                    dirs.config_dir,
+                    Some(abs_path("/home/u/.config/hl")),
+                    "{value:?}"
+                );
+                assert_eq!(
+                    dirs.cache_dir,
+                    Some(abs_path("/home/u/.cache/hl")),
+                    "{value:?}"
+                );
             }
         }
     }
@@ -276,7 +288,7 @@ mod tests {
     #[test]
     fn hl_config_names_the_file() {
         let dirs = dirs_with(&[("HL_CONFIG", abs("/x/my.toml"))]);
-        assert_eq!(dirs.config_file, Some(p("/x/my.toml")));
+        assert_eq!(dirs.config_file, Some(abs_path("/x/my.toml")));
         for vars in [vec![], vec![("HL_CONFIG", String::new())]] {
             assert_eq!(dirs_with(&vars).config_file, None, "{vars:?}");
         }
@@ -341,38 +353,52 @@ mod tests {
         }
     }
 
+    /// Reads `file`, named by the user if `explicit`, and returns the
+    /// config with the warnings about it.
+    fn read_config(file: &Path, explicit: bool) -> (Option<Config>, Vec<Warning>) {
+        let mut warnings = Vec::new();
+        let config = Config::read((file.to_path_buf(), explicit), |w| warnings.push(w));
+        (config, warnings)
+    }
+
     #[test]
-    fn reads_the_file() {
+    fn a_missing_file_warns_only_when_named() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("config.toml");
 
-        let read = |explicit| {
-            let mut warnings = Vec::new();
-            let config = Config::read((file.clone(), explicit), |w| warnings.push(w));
-            (config, warnings)
-        };
-
-        let (config, warnings) = read(false);
+        let (config, warnings) = read_config(&file, false);
         assert!(config.is_none());
         assert_eq!(warnings, []);
 
         // A missing file named by the user warns, but still yields nothing.
-        let (config, warnings) = read(true);
+        let (config, warnings) = read_config(&file, true);
         assert!(config.is_none());
         assert!(
             matches!(&warnings[..], [Warning::File { path, .. }] if *path == file),
             "{warnings:?}"
         );
+    }
 
+    #[test]
+    fn reads_a_valid_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config.toml");
         fs::write(&file, "color = \"never\"\n").unwrap();
-        let (config, warnings) = read(false);
+
+        let (config, warnings) = read_config(&file, false);
         let config = config.unwrap();
         assert_eq!(config.path, file);
         assert_eq!(config.entries.len(), 1);
         assert_eq!(warnings, []);
+    }
 
+    #[test]
+    fn ignores_invalid_toml_with_a_warning() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config.toml");
         fs::write(&file, "color = \n").unwrap();
-        let (config, warnings) = read(false);
+
+        let (config, warnings) = read_config(&file, false);
         assert!(config.is_none());
         assert!(
             matches!(

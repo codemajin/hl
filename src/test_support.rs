@@ -112,7 +112,7 @@ pub fn custom_syntax(yaml: &str) -> Syntax {
 /// The bundled syntaxes, as `hl` uses them without custom ones, so that the
 /// user's custom syntaxes stay out. They are loaded once for all the tests,
 /// which is much faster.
-pub fn bundled() -> Arc<SyntaxSet> {
+pub fn bundled_syntaxes() -> Arc<SyntaxSet> {
     static SYNTAXES: LazyLock<Arc<SyntaxSet>> =
         LazyLock::new(|| Arc::new(crate::assets::bundled_syntaxes()));
     Arc::clone(&SYNTAXES)
@@ -121,7 +121,7 @@ pub fn bundled() -> Arc<SyntaxSet> {
 /// Removes SGR escape sequences (`ESC [ ... m`). Panics on one without its
 /// `m`, which `hl` never writes, rather than dropping the rest. Any other
 /// escape is kept, so that a test comparing the result sees it.
-pub fn strip_ansi(bytes: &[u8]) -> Vec<u8> {
+pub fn strip_sgr(bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut rest = bytes;
     while let Some((&b, tail)) = rest.split_first() {
@@ -139,8 +139,9 @@ pub fn strip_ansi(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Whether `bytes` contain the start of an escape sequence (`ESC [`).
-pub fn has_escape(bytes: &[u8]) -> bool {
+/// Whether `bytes` contain the start of a CSI sequence (`ESC [`), such as
+/// SGR. Any other escape is not looked for.
+pub fn has_csi(bytes: &[u8]) -> bool {
     bytes.windows(2).any(|w| w == b"\x1b[")
 }
 
