@@ -24,14 +24,16 @@ use std::{
 };
 
 use anyhow::{Result, anyhow, bail};
-use assets::{CacheOutcome, DEFAULT_THEME, ThemeFallback};
+use assets::{CacheOutcome, DEFAULT_THEME, ThemeError};
 use cli::{Args, Origin, PagingWhen, UserMapping};
 use config::{Config, Dirs};
 use diag::{Warning, describe, describe_error, escape_controls};
-use highlight::{GiveUp, Highlighter, Limits, Syntax, SyntaxMapping, find_language};
+use highlight::{GiveUpReason, Highlighter, Limits, MappingPattern, Syntax, find_language};
 use lines::{LineHighlight, LineState};
 use pager::{Pager, PagerEnv, SpawnError};
-use print::{Headers, Input, PrintOutcome, Printer, Problem, TrackedWriter, is_stdin, print_all};
+use print::{
+    HeaderWriter, Input, PrintOutcome, Printer, Problem, TrackedWriter, is_stdin, print_all,
+};
 use syntect::{highlighting::Theme, parsing::SyntaxSet};
 
 fn main() -> ExitCode {
@@ -166,7 +168,7 @@ fn resolve_mappings<'m>(
     syntaxes: &Arc<SyntaxSet>,
     mappings: impl IntoIterator<Item = &'m UserMapping>,
     mut report: impl FnMut(Warning),
-) -> Result<Vec<(SyntaxMapping, Syntax)>> {
+) -> Result<Vec<(MappingPattern, Syntax)>> {
     let mut resolved = Vec::new();
     for mapping in mappings {
         let Some(syntax) = find_language(syntaxes, &mapping.language) else {
@@ -183,7 +185,7 @@ fn resolve_mappings<'m>(
             }
             continue;
         };
-        resolved.push((mapping.matcher.clone(), syntax));
+        resolved.push((mapping.pattern.clone(), syntax));
     }
     Ok(resolved)
 }
@@ -191,19 +193,19 @@ fn resolve_mappings<'m>(
 /// The theme called `name`, or the default theme with a warning.
 fn load_theme(name: &str, dirs: &Dirs) -> Theme {
     let themes = load_themes(dirs);
-    themes.load(name).unwrap_or_else(|fallback| {
-        warn_theme_fallback(name, &fallback);
+    themes.load(name).unwrap_or_else(|reason| {
+        warn_theme_fallback(name, &reason);
         themes.default_theme()
     })
 }
 
-fn warn_theme_fallback(name: &str, fallback: &ThemeFallback) {
-    match fallback {
-        ThemeFallback::Unknown => diag::emit(format_args!(
+fn warn_theme_fallback(name: &str, reason: &ThemeError) {
+    match reason {
+        ThemeError::Unknown => diag::emit(format_args!(
             "unknown theme '{}', falling back to {DEFAULT_THEME} (see --list-themes)",
             escape_controls(name)
         )),
-        ThemeFallback::Broken { path, error } => {
+        ThemeError::Broken { path, error } => {
             warn_bad_theme(path, error);
             diag::emit(format_args!("falling back to {DEFAULT_THEME}"));
         }
@@ -227,11 +229,11 @@ fn show_warning(warning: Warning) {
 fn show_problem(path: &Path, problem: Problem) {
     match problem {
         Problem::Unreadable(e) => diag::warn(path, &describe(e)),
-        Problem::CannotHighlight(reason @ GiveUp::Failed(_)) => diag::warn(
+        Problem::CannotHighlight(reason @ GiveUpReason::Failed(_)) => diag::warn(
             path,
             &format!("cannot highlight: {reason}, printing the rest as plain text"),
         ),
-        Problem::CannotHighlight(reason @ GiveUp::Stalled(_)) => diag::warn(
+        Problem::CannotHighlight(reason @ GiveUpReason::Stalled(_)) => diag::warn(
             path,
             &format!(
                 "cannot highlight: {reason}, printing the rest and any later inputs as plain text"
@@ -278,7 +280,7 @@ fn print_inputs(
     } else {
         args.files.clone()
     };
-    let headers = args.header.then(|| Headers::new(color));
+    let headers = args.header.then(|| HeaderWriter::new(color));
     let limits = printer.limits;
     let open = |path| open_input(path, limits);
     let PrintOutcome {

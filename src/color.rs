@@ -46,7 +46,7 @@ pub fn detect(colorterm: Option<&str>, term: Option<&str>, wt_session: bool) -> 
 
 /// `ranges` as foreground escape sequences for `depth`, without the newline,
 /// which is printed after the reset sequence.
-pub fn foreground_escaped(ranges: &[(Style, &str)], depth: Depth) -> String {
+pub fn render_foreground(ranges: &[(Style, &str)], depth: Depth) -> String {
     let mut escaped = match depth {
         Depth::TrueColor => as_24_bit_terminal_escaped(ranges, false),
         Depth::Ansi256 => as_256_terminal_escaped(ranges),
@@ -267,11 +267,11 @@ mod tests {
     fn foreground_follows_the_depth() {
         let ranges = [(red(), "x")];
         assert_eq!(
-            foreground_escaped(&ranges, Depth::TrueColor),
+            render_foreground(&ranges, Depth::TrueColor),
             "\x1b[38;2;255;0;0mx"
         );
         assert_eq!(
-            foreground_escaped(&ranges, Depth::Ansi256),
+            render_foreground(&ranges, Depth::Ansi256),
             "\x1b[38;5;196mx"
         );
     }
@@ -279,7 +279,7 @@ mod tests {
     #[test]
     fn foreground_leaves_out_the_newline() {
         for depth in [Depth::TrueColor, Depth::Ansi256] {
-            let escaped = foreground_escaped(&[(red(), "x\n")], depth);
+            let escaped = render_foreground(&[(red(), "x\n")], depth);
             assert!(escaped.ends_with('x'), "{escaped:?}");
         }
     }

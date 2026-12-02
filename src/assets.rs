@@ -258,14 +258,14 @@ impl fmt::Debug for Themes {
 
 /// Why `Themes::load` found no theme to use.
 #[derive(Debug)]
-pub enum ThemeFallback {
+pub enum ThemeError {
     /// No theme has the name.
     Unknown,
     /// The custom theme at `path` cannot be loaded.
     Broken { path: PathBuf, error: String },
 }
 
-enum Found<'a> {
+enum ThemeSource<'a> {
     Bundled(&'a Theme),
     Custom(&'a Path),
 }
@@ -296,8 +296,8 @@ impl Themes {
         let mut names = Vec::new();
         let mut broken = Vec::new();
         for name in self.all_names() {
-            let error = match self.exact(name) {
-                Some(Found::Custom(path)) => {
+            let error = match self.find_exact(name) {
+                Some(ThemeSource::Custom(path)) => {
                     load_theme(path).err().map(|e| (path.to_path_buf(), e))
                 }
                 _ => None,
@@ -314,14 +314,16 @@ impl Themes {
     /// The theme called `name`, or why there is none to use. The caller
     /// falls back to `default_theme`: an unknown theme is not fatal, so a
     /// typo in `HL_THEME` or the config file never hides the file contents.
-    pub fn load(&self, name: &str) -> Result<Theme, ThemeFallback> {
+    pub fn load(&self, name: &str) -> Result<Theme, ThemeError> {
         match self.find(name) {
-            Some(Found::Bundled(theme)) => Ok(theme.clone()),
-            Some(Found::Custom(path)) => load_theme(path).map_err(|error| ThemeFallback::Broken {
-                path: path.to_path_buf(),
-                error,
-            }),
-            None => Err(ThemeFallback::Unknown),
+            Some(ThemeSource::Bundled(theme)) => Ok(theme.clone()),
+            Some(ThemeSource::Custom(path)) => {
+                load_theme(path).map_err(|error| ThemeError::Broken {
+                    path: path.to_path_buf(),
+                    error,
+                })
+            }
+            None => Err(ThemeError::Unknown),
         }
     }
 
@@ -343,23 +345,23 @@ impl Themes {
         custom.chain(bundled)
     }
 
-    fn exact(&self, name: &str) -> Option<Found<'_>> {
+    fn find_exact(&self, name: &str) -> Option<ThemeSource<'_>> {
         self.custom
             .iter()
             .find(|(c, _)| c == name)
-            .map(|(_, path)| Found::Custom(path))
-            .or_else(|| self.bundled.get(name).map(Found::Bundled))
+            .map(|(_, path)| ThemeSource::Custom(path))
+            .or_else(|| self.bundled.get(name).map(ThemeSource::Bundled))
     }
 
     /// Looks a theme up by exact name, then case-insensitively as long as
     /// the match is unambiguous (so `nord` finds `Nord`).
-    fn find(&self, name: &str) -> Option<Found<'_>> {
-        if let Some(found) = self.exact(name) {
+    fn find(&self, name: &str) -> Option<ThemeSource<'_>> {
+        if let Some(found) = self.find_exact(name) {
             return Some(found);
         }
         let mut matches = self.all_names().filter(|n| n.eq_ignore_ascii_case(name));
         match (matches.next(), matches.next()) {
-            (Some(found), None) => self.exact(found),
+            (Some(found), None) => self.find_exact(found),
             _ => None,
         }
     }
@@ -613,7 +615,7 @@ contexts:
     /// The path of the custom theme that `name` finds, if it finds one.
     fn custom_path<'a>(themes: &'a Themes, name: &str) -> Option<&'a Path> {
         match themes.find(name) {
-            Some(Found::Custom(path)) => Some(path),
+            Some(ThemeSource::Custom(path)) => Some(path),
             _ => None,
         }
     }
@@ -625,7 +627,7 @@ contexts:
         let red = dir.path().join("Red.tmTheme");
         assert_eq!(custom_path(&themes, "Red"), Some(red.as_path()));
         assert_eq!(custom_path(&themes, "red"), Some(red.as_path()));
-        assert!(matches!(themes.find("nord"), Some(Found::Bundled(_))));
+        assert!(matches!(themes.find("nord"), Some(ThemeSource::Bundled(_))));
         assert!(themes.find("no-such-theme").is_none());
     }
 
@@ -635,9 +637,9 @@ contexts:
         let themes = themes_with(&dir, &["NORD"]);
         let custom = dir.path().join("NORD.tmTheme");
         assert_eq!(custom_path(&themes, "NORD"), Some(custom.as_path()));
-        assert!(matches!(themes.find("Nord"), Some(Found::Bundled(_))));
+        assert!(matches!(themes.find("Nord"), Some(ThemeSource::Bundled(_))));
         assert!(themes.find("nord").is_none());
-        assert!(matches!(themes.load("nord"), Err(ThemeFallback::Unknown)));
+        assert!(matches!(themes.load("nord"), Err(ThemeError::Unknown)));
     }
 
     #[test]
@@ -656,7 +658,7 @@ contexts:
         let dir = tempdir();
         let broken = write(dir.path(), "Broken.tmTheme", "not a theme\n");
         let themes = themes_with(&dir, &["Red"]);
-        let Err(ThemeFallback::Broken { path, error }) = themes.load("Broken") else {
+        let Err(ThemeError::Broken { path, error }) = themes.load("Broken") else {
             panic!("the theme must be broken");
         };
         assert_eq!(path, broken);
@@ -702,7 +704,7 @@ contexts:
         let themes = themes_with(&dir, &["Red"]);
         let red = dir.path().join("Red.tmTheme");
         fs::remove_file(&red).unwrap();
-        let Err(ThemeFallback::Broken { path, error }) = themes.load("Red") else {
+        let Err(ThemeError::Broken { path, error }) = themes.load("Red") else {
             panic!("the theme must be broken");
         };
         assert_eq!(path, red);

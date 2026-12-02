@@ -103,14 +103,14 @@ impl Limits {
 /// Its language is resolved by the caller, and paired with it in
 /// `Highlighter::new`.
 #[derive(Debug, Clone)]
-pub struct SyntaxMapping {
+pub struct MappingPattern {
     glob: GlobMatcher,
     /// Whether the pattern contains a path separator (`/`, or also `\` on
     /// Windows) and so applies to the whole path rather than the file name.
     by_path: bool,
 }
 
-impl SyntaxMapping {
+impl MappingPattern {
     /// Compiles the glob `pattern`, or returns why it is invalid. `*` does
     /// not match a separator; `**` does.
     pub fn new(pattern: &str) -> Result<Self, String> {
@@ -139,7 +139,7 @@ impl SyntaxMapping {
 
 /// Why highlighting an input was given up.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GiveUp {
+pub enum GiveUpReason {
     /// An error in the syntax, or the highlighting thread ended.
     Failed(String),
     /// No line finished for this long. The thread is stuck and left behind,
@@ -147,7 +147,7 @@ pub enum GiveUp {
     Stalled(Duration),
 }
 
-impl fmt::Display for GiveUp {
+impl fmt::Display for GiveUpReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Failed(reason) => f.write_str(reason),
@@ -162,7 +162,7 @@ pub struct Highlighter {
     theme: Arc<Theme>,
     depth: Depth,
     /// User mappings with their languages resolved; the last match wins.
-    mappings: Vec<(SyntaxMapping, Syntax)>,
+    mappings: Vec<(MappingPattern, Syntax)>,
     stall_timeout: Duration,
     /// Whether highlighting got stuck on an input.
     stalled: AtomicBool,
@@ -186,7 +186,7 @@ impl Highlighter {
         syntaxes: Arc<SyntaxSet>,
         theme: Theme,
         depth: Depth,
-        mappings: Vec<(SyntaxMapping, Syntax)>,
+        mappings: Vec<(MappingPattern, Syntax)>,
     ) -> Self {
         Self {
             syntaxes,
@@ -273,7 +273,7 @@ impl Highlighter {
     pub fn write(
         &self,
         reader: &mut impl BufRead,
-        on_give_up: &mut dyn FnMut(&GiveUp),
+        on_give_up: &mut dyn FnMut(&GiveUpReason),
         out: &mut impl Write,
         syntax: Syntax,
         lines: &mut LineState,
@@ -398,7 +398,7 @@ mod tests {
             .iter()
             .map(|m| {
                 let (pattern, language) = m.rsplit_once(':').unwrap();
-                let mapping = SyntaxMapping::new(pattern).unwrap();
+                let mapping = MappingPattern::new(pattern).unwrap();
                 (mapping, find_language(syntaxes, language).unwrap())
             })
             .collect();
@@ -541,11 +541,11 @@ mod tests {
     fn matches_only_the_given_paths() {
         let path = Path::new("conf/app.cfg");
         let absolute = Some(Path::new("proj/conf/app.cfg"));
-        let by_path = SyntaxMapping::new("proj/conf/*.cfg").unwrap();
+        let by_path = MappingPattern::new("proj/conf/*.cfg").unwrap();
         assert!(by_path.matches(path, absolute));
         assert!(!by_path.matches(path, None));
         assert!(!by_path.matches(path, Some(Path::new("other/conf/app.cfg"))));
-        let by_name = SyntaxMapping::new("*.cfg").unwrap();
+        let by_name = MappingPattern::new("*.cfg").unwrap();
         assert!(by_name.matches(path, None));
         assert!(by_name.matches(path, absolute));
         assert!(!by_name.matches(Path::new("conf/app.ini"), None));
@@ -553,7 +553,7 @@ mod tests {
 
     #[test]
     fn rejects_an_invalid_glob() {
-        assert!(SyntaxMapping::new("[").is_err());
+        assert!(MappingPattern::new("[").is_err());
     }
 
     #[test]
@@ -937,7 +937,7 @@ contexts:
         lines: &mut LineState,
         limits: Limits,
         stall_timeout: Duration,
-    ) -> (Vec<u8>, Vec<GiveUp>) {
+    ) -> (Vec<u8>, Vec<GiveUpReason>) {
         let syntax = custom_syntax(yaml);
         let mut hl = highlighter(&bundled(), &[]);
         hl.stall_timeout = stall_timeout;
@@ -953,7 +953,9 @@ contexts:
         )
         .unwrap();
         // Only a stuck line keeps the later inputs from being highlighted.
-        let stalled = reasons.iter().any(|r| matches!(r, GiveUp::Stalled(_)));
+        let stalled = reasons
+            .iter()
+            .any(|r| matches!(r, GiveUpReason::Stalled(_)));
         assert_eq!(hl.has_stalled(), stalled, "{reasons:?}");
         (out, reasons)
     }
@@ -971,7 +973,7 @@ contexts:
             NO_LIMITS,
             stall,
         );
-        assert_eq!(reasons, [GiveUp::Stalled(stall)]);
+        assert_eq!(reasons, [GiveUpReason::Stalled(stall)]);
         assert_eq!(reasons[0].to_string(), "a line took longer than 2s");
         let (highlighted, plain) = out.split_at(out.len() - "     3\tx\n     4\tc\n".len());
         assert_eq!(plain, b"     3\tx\n     4\tc\n", "{out:?}");

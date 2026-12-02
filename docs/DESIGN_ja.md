@@ -28,15 +28,15 @@ flowchart TD
 
 | ファイル | 役割 |
 | --- | --- |
-| `src/main.rs` | エントリポイント。入力を表示しないコマンド（`--list-themes` など）の実行、引数と設定からの Printer と行の状態の組み立て、ページャか標準出力かの選択、エラー処理と終了コード。途中で見つかった問題の扱いもここで決める（`--map-syntax` の未知の言語はエラー、設定ファイルの未知の言語は警告（`resolve_mappings` が各 `UserMapping` を、ハイライタに渡すパターンと `Syntax` の組にする）、未知のテーマや壊れたテーマは警告してデフォルトに戻す、`src/print.rs` から届いた入力の問題は警告）。stderr に書くモジュールはここだけで、ほかのモジュールが見つけた警告は値として届く（`report` コールバックに渡される `diag::Warning`、`ThemeFallback`、`Themes::usable_names` が返す壊れたテーマ）。環境変数（`HL_*` 変数、`PAGER`、`LESS`、色深度）とコマンドラインを読むのはここだけ。設定・キャッシュディレクトリと `HL_CONFIG` もここで 1 回だけ求め（`config::Dirs::from_env`）、設定ファイルと `src/assets.rs` に渡す。使い方のエラーでプロセスを終えるのもここだけで、`cli::parse_with` が返した `clap::Error` に対して `exit` を呼ぶ（終了ステータス 2） |
-| `src/assets.rs` | デフォルトのテーマ、同梱の構文、設定ディレクトリのカスタム構文・テーマの読み込みと同梱分とのマージ、構文キャッシュ（`--build-cache`/`--clear-cache`）。ディレクトリは引数で受け取り、環境変数は読まない。警告は書かない。読めないファイルは `diag::Warning` として `report` コールバックに渡し、使えないテーマは `Themes::load`（`ThemeFallback`）と `Themes::usable_names` が返す |
-| `src/cli.rs` | コマンドライン引数の定義（clap）と、設定ファイルの適用（オプションのデフォルト値、フラグ、`map-syntax`）。`--map-syntax` と `map-syntax` の項目は `UserMapping` に解析する。中身は、`src/highlight.rs` に渡すパターン（`SyntaxMapping`）、書かれたとおりの言語と項目、出どころ（`Origin`。コマンドラインか、あるパスの設定ファイルか）。ほかのモジュールは生のフィールドではなく、関連するオプションをまとめるメソッド（`numbering()`、`visibility()`、`limits()` など）で引数を読む。設定ファイルの不正な項目は無視し、stderr ではなく `report` コールバックに渡す。`HL_*` 変数は clap ではなく、main が渡す `getenv` 関数から受け取り、コマンドラインの次に優先するデフォルト値にする。不正なコマンドラインや変数は、プロセスを終えずに `clap::Error` として返す。入力の代わりに何かを表示するコマンド（`--list-themes`、`--man` など）は 1 つの clap のグループにまとめてあり、指定できるのは 1 つまで |
+| `src/main.rs` | エントリポイント。入力を表示しないコマンド（`--list-themes` など）の実行、引数と設定からの Printer と行の状態の組み立て、ページャか標準出力かの選択、エラー処理と終了コード。途中で見つかった問題の扱いもここで決める（`--map-syntax` の未知の言語はエラー、設定ファイルの未知の言語は警告（`resolve_mappings` が各 `UserMapping` を、ハイライタに渡すパターンと `Syntax` の組にする）、未知のテーマや壊れたテーマは警告してデフォルトに戻す、`src/print.rs` から届いた入力の問題は警告）。stderr に書くモジュールはここだけで、ほかのモジュールが見つけた警告は値として届く（`report` コールバックに渡される `diag::Warning`、`ThemeError`、`Themes::usable_names` が返す壊れたテーマ）。環境変数（`HL_*` 変数、`PAGER`、`LESS`、色深度）とコマンドラインを読むのはここだけ。設定・キャッシュディレクトリと `HL_CONFIG` もここで 1 回だけ求め（`config::Dirs::from_env`）、設定ファイルと `src/assets.rs` に渡す。使い方のエラーでプロセスを終えるのもここだけで、`cli::parse_with` が返した `clap::Error` に対して `exit` を呼ぶ（終了ステータス 2） |
+| `src/assets.rs` | デフォルトのテーマ、同梱の構文、設定ディレクトリのカスタム構文・テーマの読み込みと同梱分とのマージ、構文キャッシュ（`--build-cache`/`--clear-cache`）。ディレクトリは引数で受け取り、環境変数は読まない。警告は書かない。読めないファイルは `diag::Warning` として `report` コールバックに渡し、使えないテーマは `Themes::load`（`ThemeError`）と `Themes::usable_names` が返す |
+| `src/cli.rs` | コマンドライン引数の定義（clap）と、設定ファイルの適用（オプションのデフォルト値、フラグ、`map-syntax`）。`--map-syntax` と `map-syntax` の項目は `UserMapping` に解析する。中身は、`src/highlight.rs` に渡すパターン（`MappingPattern`）、書かれたとおりの言語と項目、出どころ（`Origin`。コマンドラインか、あるパスの設定ファイルか）。ほかのモジュールは生のフィールドではなく、関連するオプションをまとめるメソッド（`numbering()`、`visibility()`、`limits()` など）で引数を読む。設定ファイルの不正な項目は無視し、stderr ではなく `report` コールバックに渡す。`HL_*` 変数は clap ではなく、main が渡す `getenv` 関数から受け取り、コマンドラインの次に優先するデフォルト値にする。不正なコマンドラインや変数は、プロセスを終えずに `clap::Error` として返す。入力の代わりに何かを表示するコマンド（`--list-themes`、`--man` など）は 1 つの clap のグループにまとめてあり、指定できるのは 1 つまで |
 | `src/color.rs` | 端末の色深度の判定、256 色へのフォールバック、色・太字・リセットのエスケープシーケンス |
 | `src/config.rs` | 設定ファイルの読み込み（`HL_CONFIG` が指すファイル、なければ設定ディレクトリのもの）と、設定・キャッシュディレクトリ（`Dirs`。`XDG_CONFIG_HOME`/`XDG_CACHE_HOME`、Windows では `APPDATA`/`LOCALAPPDATA`、`HOME` から求める。`HL_CONFIG` のファイルも持つ）。読めない設定ファイルは stderr ではなく `report` コールバックに渡す |
 | `src/diag.rs` | 標準エラー出力への警告・エラーメッセージ。標準エラー出力にはすべてここを通して書くので、`hl: ` の書式は 1 か所で決まる。エラーは原因まで含めて表示する（`パス: 理由`）。`Warning` は、ほかのモジュールが警告を `src/main.rs` に渡すための型。`emit` と `warn` を呼ぶのは `src/main.rs` だけ |
 | `src/encoding.rs` | UTF-8/UTF-16 の BOM 判定と UTF-16 のデコード |
 | `src/escape.rs` | 入力からエスケープシーケンス（CSI、OSC などの文字列、UTF-8 で表した C1 制御文字）と、端末を操作する C0 制御文字（BEL、BS、SO など）を取り除くリーダー。読み込みの境目で分かれたシーケンスも取り除く |
-| `src/highlight.rs` | 言語判定、`--map-syntax` のパターンとの照合（`SyntaxMapping`。ファイル名か、`detect` が入力ごとに 1 回求める絶対パスと照合する。対応付けの出どころは知らない）、サイズの上限、ハイライト出力（syntect。専用のスレッドで、時間の上限付き）。言語は `Syntax` で表す（構文と、その構文セットの `Arc` の組）。警告は出さず、ハイライトをあきらめた理由は呼び出し側に渡す |
+| `src/highlight.rs` | 言語判定、`--map-syntax` のパターンとの照合（`MappingPattern`。ファイル名か、`detect` が入力ごとに 1 回求める絶対パスと照合する。対応付けの出どころは知らない）、サイズの上限、ハイライト出力（syntect。専用のスレッドで、時間の上限付き）。言語は `Syntax` で表す（構文と、その構文セットの `Arc` の組）。警告は出さず、ハイライトをあきらめた理由は呼び出し側に渡す |
 | `src/highlight/worker.rs` | 入力 1 つ分のハイライト用スレッド（`Worker`）と、パイプライン（`Pipeline`）。パイプラインは行をまとめてスレッドに渡し、返ってきた結果を出力し、時間内に終わる行がなければハイライトをあきらめる |
 | `src/lines.rs` | 行番号、空行の圧縮、`cat -v`/`-E`/`-T` の表記 |
 | `src/pager.rs` | ページャのコマンドの組み立て。材料は `src/main.rs` が `PagerEnv` に読み込んだ `$PAGER` と `$LESS`、それに `--paging`（`PagingWhen`。`auto` のときは引数なしの `less` に `-F` を足す）。`$PAGER` はシェルと同じ規則で分け、Windows では Windows の規則で分ける。ページャの起動と終了待ちもここで行う。既定の `less` がないことはほかの失敗と分けて返し、`src/main.rs` が代わりに標準出力に表示できるようにする |
@@ -105,7 +105,7 @@ sequenceDiagram
         M->>O: LineState を通して各行を出力
     end
     alt 3 秒間 1 行も終わらない、または構文定義のエラー
-        M->>M: on_give_up(GiveUp)
+        M->>M: on_give_up(GiveUpReason)
         M->>O: 処理待ちの行と残りの入力をそのまま出力
         Note over W: 止まったスレッドは残り、<br/>hl が終了するまで CPU コアを 1 つ使い続ける。<br/>後の入力はハイライトしないので、残るのは 1 本まで
     end
@@ -113,7 +113,7 @@ sequenceDiagram
 
 - 行はバッチ（`BATCH_LINES`、`BATCH_BYTES`）にまとめて渡します。1 行ずつ渡すと、受け渡しのほうがハイライトより高くつくからです。`MAX_IN_FLIGHT` で読み込みが先に進みすぎないようにし、メモリの使用量を抑えます。
 - メインスレッドは `recv_timeout` でバッチを待ち、`STALL_TIMEOUT`（3 秒）の間に 10 回、終わった行数を確かめます。タイムアウトの間ずっと 1 行も終わらなかったときだけハイライトをあきらめるので、遅くても進んでいる大きなバッチは打ち切りません。
-- 止まると `Highlighter` の `stalled` フラグが立ち（`Pipeline::give_up` で、`GiveUp::Stalled` のときだけ）、立ったあとは `Printer::print` がどの入力もハイライトしません。これがないと、同じ構文で止まる入力のたびに 3 秒待ち、回り続けるスレッドが 1 本ずつ増えます。構文定義のエラーではフラグは立ちません。スレッドは終わるので、次の入力は普段どおりハイライトします。理由は `GiveUp` として `on_give_up` に渡すので、`main.rs` は後の入力もプレーンになることを警告に書けます。
+- 止まると `Highlighter` の `stalled` フラグが立ち（`Pipeline::give_up` で、`GiveUpReason::Stalled` のときだけ）、立ったあとは `Printer::print` がどの入力もハイライトしません。これがないと、同じ構文で止まる入力のたびに 3 秒待ち、回り続けるスレッドが 1 本ずつ増えます。構文定義のエラーではフラグは立ちません。スレッドは終わるので、次の入力は普段どおりハイライトします。理由は `GiveUpReason` として `on_give_up` に渡すので、`main.rs` は後の入力もプレーンになることを警告に書けます。
 - スレッドには、構文を `highlight::Syntax`（構文セットの `Arc` と、セットの中での添字の組）として、テーマを `Arc` として渡します。止まったスレッドは、それを起動した入力より長く生き残るからです。スレッドは渡された `Syntax` の構文セットでハイライトするので、構文が別のセットと組み合わさることはありません。
 - syntect の状態は行から行へ引き継がれるので、ハイライトしなかった行のあとから再開することはできません。`--max-line-length` を超える行、`--max-size` を超えた入力、UTF-8 として不正な行、構文定義のエラー、止まった行のどれでも、入力の残りはそのまま出力します。
 - 出力しない行（範囲より前の行、圧縮した空行）もハイライトします。出力する行の色を、ファイル全体を表示したときと同じにするためです。読み込みは範囲の終わりで止めます。
@@ -124,7 +124,7 @@ stderr への出力はすべて `src/diag.rs` を通します。`hl: ` の接頭
 
 ```mermaid
 flowchart TD
-    giveup["highlight: on_give_up(GiveUp)"] --> cannot["print: Problem::CannotHighlight"]
+    giveup["highlight: on_give_up(GiveUpReason)"] --> cannot["print: Problem::CannotHighlight"]
     unreadable["print: 入力を開けない、<br/>または読めない"] --> unread["print: Problem::Unreadable"]
     cannot --> show_problem["main: show_problem<br/>（print_all のコールバック）"]
     unread --> show_problem
@@ -143,7 +143,7 @@ flowchart TD
     warning --> show["main: show_warning"]
     show --> warn
     show --> zero2["終了ステータス 0"]
-    theme["見つからないテーマ、<br/>壊れたテーマ"] --> fallback["assets: ThemeFallback"]
+    theme["見つからないテーマ、<br/>壊れたテーマ"] --> fallback["assets: ThemeError"]
     fallback --> default["main: 警告して<br/>デフォルトのテーマを使う"]
     default --> zero2
 ```

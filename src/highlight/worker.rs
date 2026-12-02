@@ -16,9 +16,9 @@ use std::{
 
 use syntect::{easy::HighlightLines, highlighting::Theme};
 
-use super::{GiveUp, Syntax};
+use super::{GiveUpReason, Syntax};
 use crate::{
-    color::{Depth, RESET, foreground_escaped},
+    color::{Depth, RESET, render_foreground},
     encoding::UTF8_BOM,
     lines::LineState,
 };
@@ -45,7 +45,7 @@ type LineResult = Result<String, String>;
 /// the worker stopped, and why it stopped.
 struct Stopped {
     partial: Vec<LineResult>,
-    reason: GiveUp,
+    reason: GiveUpReason,
 }
 
 /// Locks `mutex`, even after a panic on the worker, whose results are
@@ -91,7 +91,7 @@ impl Worker {
                         for line in &batch {
                             let result = hl
                                 .highlight_line(line, syntax.set())
-                                .map(|ranges| foreground_escaped(&ranges, depth))
+                                .map(|ranges| render_foreground(&ranges, depth))
                                 .map_err(|e| e.to_string());
                             failed = result.is_err();
                             lock(&partial).push(result);
@@ -144,11 +144,11 @@ impl Worker {
                         seen = now;
                         since = Instant::now();
                     } else if since.elapsed() >= self.stall_timeout {
-                        break GiveUp::Stalled(self.stall_timeout);
+                        break GiveUpReason::Stalled(self.stall_timeout);
                     }
                 }
                 Err(RecvTimeoutError::Disconnected) => {
-                    break GiveUp::Failed("the highlighter stopped".to_string());
+                    break GiveUpReason::Failed("the highlighter stopped".to_string());
                 }
             }
         };
@@ -187,7 +187,7 @@ pub(super) enum Flow {
 pub(super) struct Pipeline<'r> {
     worker: Worker,
     /// Told why highlighting was given up.
-    on_give_up: &'r mut dyn FnMut(&GiveUp),
+    on_give_up: &'r mut dyn FnMut(&GiveUpReason),
     /// Set when the worker gets stuck (`Highlighter::has_stalled`).
     stalled: &'r AtomicBool,
     batch: Vec<String>,
@@ -199,7 +199,7 @@ pub(super) struct Pipeline<'r> {
 impl<'r> Pipeline<'r> {
     pub(super) fn new(
         worker: Worker,
-        on_give_up: &'r mut dyn FnMut(&GiveUp),
+        on_give_up: &'r mut dyn FnMut(&GiveUpReason),
         stalled: &'r AtomicBool,
     ) -> Self {
         Self {
@@ -291,7 +291,7 @@ impl<'r> Pipeline<'r> {
                     if print {
                         lines.write_raw(&line.raw, out)?;
                     }
-                    return self.give_up(&GiveUp::Failed(e), out, lines);
+                    return self.give_up(&GiveUpReason::Failed(e), out, lines);
                 }
             }
         }
@@ -304,11 +304,11 @@ impl<'r> Pipeline<'r> {
     /// Reports why highlighting failed and prints the pending lines plain.
     fn give_up(
         &mut self,
-        reason: &GiveUp,
+        reason: &GiveUpReason,
         out: &mut impl Write,
         lines: &mut LineState,
     ) -> io::Result<Flow> {
-        if matches!(reason, GiveUp::Stalled(_)) {
+        if matches!(reason, GiveUpReason::Stalled(_)) {
             self.stalled.store(true, Ordering::Relaxed);
         }
         (self.on_give_up)(reason);
@@ -346,7 +346,7 @@ mod tests {
         assert_eq!(partial, Vec::<LineResult>::new());
         assert_eq!(
             reason,
-            GiveUp::Failed("the highlighter stopped".to_string())
+            GiveUpReason::Failed("the highlighter stopped".to_string())
         );
     }
 }

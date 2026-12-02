@@ -21,13 +21,13 @@ enum State {
     /// Inside a CSI sequence (`ESC [`).
     Csi,
     /// Inside a string: OSC, DCS, SOS, PM or APC.
-    Str,
+    CtrlString,
     /// After `ESC` inside a string, which may be the start of ST (`ESC \`).
-    StrEsc,
+    CtrlStringEsc,
     /// After `0xC2`, which may be the start of a C1 control.
     C1,
     /// After `0xC2` inside a string, which may be the start of ST (U+009C).
-    StrC1,
+    CtrlStringC1,
 }
 
 /// Reads `inner` with its escape sequences removed: CSI, the strings (OSC,
@@ -111,21 +111,23 @@ fn feed(state: State, b: u8, out: &mut Output) -> State {
             out.push(b);
             State::Ground
         }
-        (State::Esc | State::StrEsc, _) => after_esc(state, b, out),
+        (State::Esc | State::CtrlStringEsc, _) => after_esc(state, b, out),
         (State::C1, _) => after_c1_lead(b, out),
         (State::EscIntermediate, 0x20..=0x2f) | (State::Csi, 0x20..=0x3f) => state,
         (State::EscIntermediate, 0x30..=0x7e) | (State::Csi, 0x40..=0x7e) => State::Ground,
         // A byte that cannot be part of the sequence ends it and is kept,
         // unless it starts another one or is a control removed.
         (State::EscIntermediate | State::Csi, _) => feed(State::Ground, b, out),
-        (State::Str | State::StrC1, b'\n') => {
+        (State::CtrlString | State::CtrlStringC1, b'\n') => {
             out.push(b);
             State::Ground
         }
-        (State::StrC1, 0x9c) | (State::Str | State::StrC1, BEL) => State::Ground,
-        (State::Str | State::StrC1, ESC) => State::StrEsc,
-        (State::Str | State::StrC1, C1_LEAD) => State::StrC1,
-        (State::Str | State::StrC1, _) => State::Str,
+        (State::CtrlStringC1, 0x9c) | (State::CtrlString | State::CtrlStringC1, BEL) => {
+            State::Ground
+        }
+        (State::CtrlString | State::CtrlStringC1, ESC) => State::CtrlStringEsc,
+        (State::CtrlString | State::CtrlStringC1, C1_LEAD) => State::CtrlStringC1,
+        (State::CtrlString | State::CtrlStringC1, _) => State::CtrlString,
     }
 }
 
@@ -136,7 +138,7 @@ fn after_c1_lead(b: u8, out: &mut Output) -> State {
         // CSI
         0x9b => State::Csi,
         // DCS, SOS, OSC, PM, APC
-        0x90 | 0x98 | 0x9d | 0x9e | 0x9f => State::Str,
+        0x90 | 0x98 | 0x9d | 0x9e | 0x9f => State::CtrlString,
         0x80..=0x9f => State::Ground,
         _ => {
             out.push_lone_lead();
@@ -149,9 +151,9 @@ fn after_c1_lead(b: u8, out: &mut Output) -> State {
 /// string and starts a new sequence, as with xterm.
 fn after_esc(state: State, b: u8, out: &mut Output) -> State {
     match b {
-        b'\\' if state == State::StrEsc => State::Ground,
+        b'\\' if state == State::CtrlStringEsc => State::Ground,
         b'[' => State::Csi,
-        b']' | b'P' | b'X' | b'^' | b'_' => State::Str,
+        b']' | b'P' | b'X' | b'^' | b'_' => State::CtrlString,
         0x20..=0x2f => State::EscIntermediate,
         0x30..=0x7e => State::Ground,
         ESC => State::Esc,

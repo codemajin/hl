@@ -19,7 +19,7 @@ use crate::{
     color::Depth,
     config::Config,
     diag::{Warning, escape_controls},
-    highlight::{Limits, SyntaxMapping},
+    highlight::{Limits, MappingPattern},
     lines::{LineRange, Numbering, Visibility},
 };
 
@@ -46,7 +46,7 @@ impl PagingWhen {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum StripAnsi {
+pub enum StripWhen {
     Auto,
     Always,
     Never,
@@ -192,8 +192,8 @@ pub struct Args {
     /// When to remove escape sequences (colors, OSC, ...) and control
     /// characters (BEL, BS, ...) from the input: `auto` removes them only
     /// when the output is colored, `always` also when it is not.
-    #[arg(long, value_enum, value_name = "WHEN", default_value_t = StripAnsi::Auto)]
-    strip_ansi: StripAnsi,
+    #[arg(long, value_enum, value_name = "WHEN", default_value_t = StripWhen::Auto)]
+    strip_ansi: StripWhen,
 
     /// List available themes and exit.
     #[arg(long, group = "info")]
@@ -224,7 +224,7 @@ pub struct Args {
 }
 
 /// Options whose default can be set in the config file, by their long name.
-const CONFIG_KEYS: [&str; 7] = [
+const OPTION_KEYS: [&str; 7] = [
     "theme",
     "color",
     "color-depth",
@@ -278,10 +278,10 @@ const MAP_SYNTAX_KEY: &str = "map-syntax";
 /// The kinds of config keys, which differ in the values they take and in
 /// how they are applied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Key {
+enum KeyKind {
     /// A flag, set to `true` or `false`.
     Flag(ConfigFlag),
-    /// One of [`CONFIG_KEYS`], whose string or integer value becomes the
+    /// One of [`OPTION_KEYS`], whose string or integer value becomes the
     /// default of the option.
     Option,
     /// [`MAP_SYNTAX_KEY`], an array of mappings.
@@ -289,13 +289,13 @@ enum Key {
 }
 
 /// The kind of the config key `key`, or `None` if it is unknown.
-fn classify(key: &str) -> Option<Key> {
+fn classify_key(key: &str) -> Option<KeyKind> {
     if let Some(flag) = ConfigFlag::from_key(key) {
-        Some(Key::Flag(flag))
-    } else if CONFIG_KEYS.contains(&key) {
-        Some(Key::Option)
+        Some(KeyKind::Flag(flag))
+    } else if OPTION_KEYS.contains(&key) {
+        Some(KeyKind::Option)
     } else if key == MAP_SYNTAX_KEY {
-        Some(Key::MapSyntax)
+        Some(KeyKind::MapSyntax)
     } else {
         None
     }
@@ -422,30 +422,30 @@ fn apply_config(
     let mut extras = ConfigExtras::default();
     let mut warn = |message: String| report(config.warning(message));
     for (key, value) in &config.entries {
-        match (classify(key), value) {
-            (Some(Key::Flag(flag)), Value::Boolean(true)) => extras.flags.push(flag),
-            (Some(Key::Flag(_)), Value::Boolean(false)) => {}
-            (Some(Key::Flag(_)), _) => {
+        match (classify_key(key), value) {
+            (Some(KeyKind::Flag(flag)), Value::Boolean(true)) => extras.flags.push(flag),
+            (Some(KeyKind::Flag(_)), Value::Boolean(false)) => {}
+            (Some(KeyKind::Flag(_)), _) => {
                 warn(format!("'{key}' must be true or false, ignoring it"));
             }
-            (Some(Key::Option), Value::String(s)) => {
+            (Some(KeyKind::Option), Value::String(s)) => {
                 cmd = set_default(cmd, &probe, key, s, &mut warn);
             }
-            (Some(Key::Option), Value::Integer(n)) => {
+            (Some(KeyKind::Option), Value::Integer(n)) => {
                 cmd = set_default(cmd, &probe, key, &n.to_string(), &mut warn);
             }
-            (Some(Key::Option), _) => {
+            (Some(KeyKind::Option), _) => {
                 warn(format!(
                     "'{key}' must be a string or an integer, ignoring it"
                 ));
             }
-            (Some(Key::MapSyntax), Value::Array(items)) if items.iter().all(Value::is_str) => {
+            (Some(KeyKind::MapSyntax), Value::Array(items)) if items.iter().all(Value::is_str) => {
                 let items = items.iter().filter_map(Value::as_str);
                 extras
                     .mappings
                     .extend(items.filter_map(|item| parse_mapping(config, item, &mut warn)));
             }
-            (Some(Key::MapSyntax), _) => {
+            (Some(KeyKind::MapSyntax), _) => {
                 warn(format!("'{key}' must be an array of strings, ignoring it"));
             }
             (None, _) => warn(format!("unknown key '{key}', ignoring it")),
@@ -486,7 +486,7 @@ pub enum Origin {
 /// pattern for highlighting, and what the messages about it need.
 #[derive(Debug, Clone)]
 pub struct UserMapping {
-    pub matcher: SyntaxMapping,
+    pub pattern: MappingPattern,
     /// The language as written; it is only looked up once the syntaxes are
     /// loaded.
     pub language: String,
@@ -504,7 +504,7 @@ impl UserMapping {
             .filter(|(p, l)| !p.is_empty() && !l.is_empty())
             .ok_or_else(|| format!("'{s}' is not PATTERN:LANG (e.g. '*.conf:INI')"))?;
         Ok(Self {
-            matcher: SyntaxMapping::new(pattern)?,
+            pattern: MappingPattern::new(pattern)?,
             language: language.to_string(),
             spec: s.to_string(),
             origin,
@@ -576,9 +576,9 @@ impl Args {
     /// the output is colored.
     pub fn should_strip_escapes(&self, colored: bool) -> bool {
         match self.strip_ansi {
-            StripAnsi::Auto => colored,
-            StripAnsi::Always => true,
-            StripAnsi::Never => false,
+            StripWhen::Auto => colored,
+            StripWhen::Always => true,
+            StripWhen::Never => false,
         }
     }
 
@@ -1209,12 +1209,12 @@ mod tests {
         Args::command().debug_assert();
     }
 
-    /// `mut_arg` panics on an unknown id, so every config key must name an
+    /// `mut_arg` panics on an unknown id, so every option key must name an
     /// option.
     #[test]
-    fn config_keys_name_options() {
+    fn option_keys_name_options() {
         let cmd = Args::command();
-        for key in CONFIG_KEYS {
+        for key in OPTION_KEYS {
             let id = arg_id(key);
             assert!(
                 cmd.get_arguments().any(|arg| arg.get_id() == id.as_str()),
@@ -1253,12 +1253,15 @@ mod tests {
 
     #[test]
     fn keys_are_classified() {
-        assert_eq!(classify("header"), Some(Key::Flag(ConfigFlag::Header)));
-        assert_eq!(classify("max-size"), Some(Key::Option));
-        assert_eq!(classify("map-syntax"), Some(Key::MapSyntax));
-        assert_eq!(classify("pager"), None);
+        assert_eq!(
+            classify_key("header"),
+            Some(KeyKind::Flag(ConfigFlag::Header))
+        );
+        assert_eq!(classify_key("max-size"), Some(KeyKind::Option));
+        assert_eq!(classify_key("map-syntax"), Some(KeyKind::MapSyntax));
+        assert_eq!(classify_key("pager"), None);
         // Keys are the long names, not the clap ids.
-        assert_eq!(classify("max_size"), None);
+        assert_eq!(classify_key("max_size"), None);
     }
 
     /// The expected result of a parser: the value, or a part of the message.

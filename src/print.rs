@@ -11,7 +11,7 @@ use crate::{
     diag::display_safe,
     encoding::{Endian, UTF8_BOM, Utf16Decoder, is_utf8_prefix, utf16_bom},
     escape::StripEscapes,
-    highlight::{GiveUp, Highlighter, Limits, Syntax},
+    highlight::{GiveUpReason, Highlighter, Limits, Syntax},
     lines::{LineState, Visibility, write_plain},
 };
 
@@ -30,8 +30,8 @@ pub enum Problem<'a> {
     /// The input could not be opened or read, and was skipped.
     Unreadable(&'a io::Error),
     /// Highlighting failed for this reason, and the rest of the input was
-    /// printed plain. After `GiveUp::Stalled`, so are the later inputs.
-    CannotHighlight(&'a GiveUp),
+    /// printed plain. After `GiveUpReason::Stalled`, so are the later inputs.
+    CannotHighlight(&'a GiveUpReason),
 }
 
 /// What happened in `print_all`.
@@ -52,7 +52,7 @@ pub fn print_all<'p, W: Write>(
     printer: &Printer,
     out: &mut TrackedWriter<W>,
     mut lines: LineState,
-    mut headers: Option<Headers>,
+    mut headers: Option<HeaderWriter>,
     mut report: impl FnMut(&Path, Problem),
 ) -> PrintOutcome {
     let mut input_failed = false;
@@ -138,12 +138,12 @@ impl<W: Write> Write for TrackedWriter<W> {
 }
 
 /// `==> FILE <==` lines written before each input with `--header`.
-pub struct Headers {
+pub struct HeaderWriter {
     bold: bool,
     printed: bool,
 }
 
-impl Headers {
+impl HeaderWriter {
     pub fn new(bold: bool) -> Self {
         Self {
             bold,
@@ -241,7 +241,7 @@ impl Printer {
             None => None,
         };
         let name = path.unwrap_or(Path::new("-"));
-        let mut on_give_up = |reason: &GiveUp| report(name, Problem::CannotHighlight(reason));
+        let mut on_give_up = |reason: &GiveUpReason| report(name, Problem::CannotHighlight(reason));
         let mut head = Cursor::new(head);
         if let Some(endian) = utf16 {
             // Terminals expect UTF-8, so UTF-16 is converted for highlighting.
@@ -310,7 +310,7 @@ impl Printer {
         syntax: Syntax,
         out: &mut impl Write,
         lines: &mut LineState,
-        on_give_up: &mut dyn FnMut(&GiveUp),
+        on_give_up: &mut dyn FnMut(&GiveUpReason),
     ) -> io::Result<()> {
         hl.write(&mut reader, on_give_up, out, syntax, lines, self.limits)
     }
@@ -403,7 +403,7 @@ mod tests {
         inputs: &[PathBuf],
         files: &[(&str, &'static str)],
         lines: LineState,
-        headers: Option<Headers>,
+        headers: Option<HeaderWriter>,
     ) -> Run {
         let mut out = TrackedWriter::new(Vec::new());
         let open = |path: &Path| {
@@ -505,7 +505,7 @@ mod tests {
             &paths(&["a", "-"]),
             &[("a", "one\n"), ("-", "two\n")],
             lines,
-            Some(Headers::new(false)),
+            Some(HeaderWriter::new(false)),
         );
         assert!(!run.input_failed);
         assert_eq!(run.unreadable, Vec::<PathBuf>::new());
@@ -519,7 +519,7 @@ mod tests {
             &paths(&["missing", "a"]),
             &[("a", "one\n")],
             lines,
-            Some(Headers::new(true)),
+            Some(HeaderWriter::new(true)),
         );
         assert_eq!(run.unreadable, paths(&["missing"]));
         assert_eq!(run.out, "\x1b[1m==> a <==\x1b[0m\none\n");
@@ -532,7 +532,7 @@ mod tests {
             &paths(&[DIRECTORY, "a"]),
             &[("a", "one\n")],
             lines,
-            Some(Headers::new(false)),
+            Some(HeaderWriter::new(false)),
         );
         assert!(run.input_failed);
         assert_eq!(run.unreadable, paths(&[DIRECTORY]));
@@ -605,7 +605,7 @@ mod tests {
         let elapsed = start.elapsed();
         assert!(!outcome.input_failed);
         assert!(outcome.write_error.is_none());
-        assert_eq!(reasons, [GiveUp::Stalled(timeout)]);
+        assert_eq!(reasons, [GiveUpReason::Stalled(timeout)]);
         assert_eq!(out.inner, b"x\nx\nx\n");
         assert!(elapsed < timeout * 2, "took {elapsed:?}");
         let has_stalled = printer
