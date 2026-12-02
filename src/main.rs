@@ -52,7 +52,7 @@ fn main() -> ExitCode {
         }
         Err(err) => {
             // The message can contain a path or a name from the user.
-            diag::note(escape_controls(&describe_error(&err)));
+            diag::emit(escape_controls(&describe_error(&err)));
             ExitCode::FAILURE
         }
     }
@@ -67,10 +67,10 @@ fn run(args: &Args, dirs: &Dirs, stdout: &io::Result<()>) -> Result<ExitCode> {
     }
 
     let tty = io::stdout().is_terminal();
-    let color = args.use_color(tty);
+    let color = args.should_color(tty);
     let syntaxes = args
         .needs_syntaxes(color)
-        .then(|| Arc::new(assets::syntaxes(dirs, show_warning)));
+        .then(|| Arc::new(assets::load_syntaxes(dirs, show_warning)));
     let printer = build_printer(args, color, syntaxes, || load_theme(&args.theme, dirs))?;
     let lines = build_line_state(args, printer.highlighter.as_ref());
     let pager = pager_env(|name| env::var_os(name));
@@ -98,19 +98,19 @@ struct OutputMode {
 /// takes at most one of them.
 fn run_info_command(args: &Args, dirs: &Dirs, stdout: &io::Result<()>) -> Result<Option<ExitCode>> {
     let code = if let Some(shell) = args.completions {
-        print_and_exit(stdout, |out| cli::print_completions(shell, out))?
+        print_command_output(stdout, |out| cli::print_completions(shell, out))?
     } else if args.man {
-        print_and_exit(stdout, |out| cli::print_man(out))?
+        print_command_output(stdout, |out| cli::print_man(out))?
     } else if args.build_cache {
         let report = assets::build_cache(dirs, show_warning)?;
-        print_and_exit(stdout, |out| print_cache_report(&report, out))?
+        print_command_output(stdout, |out| print_cache_report(&report, out))?
     } else if args.clear_cache {
         assets::clear_cache(dirs)?;
         ExitCode::SUCCESS
     } else if args.list_themes {
-        print_and_exit(stdout, |out| list_themes(dirs, out))?
+        print_command_output(stdout, |out| list_themes(dirs, out))?
     } else if args.list_languages {
-        print_and_exit(stdout, |out| list_languages(dirs, out))?
+        print_command_output(stdout, |out| list_languages(dirs, out))?
     } else {
         return Ok(None);
     };
@@ -154,7 +154,7 @@ fn build_printer(
         forced,
         vis: args.visibility(),
         limits: args.limits(),
-        strip: args.strip_escapes(color),
+        strip: args.should_strip_escapes(color),
     })
 }
 
@@ -191,7 +191,7 @@ fn resolve_mappings<'m>(
 /// The theme called `name`, or the default theme with a warning.
 fn load_theme(name: &str, dirs: &Dirs) -> Theme {
     let themes = load_themes(dirs);
-    themes.get(name).unwrap_or_else(|fallback| {
+    themes.load(name).unwrap_or_else(|fallback| {
         warn_theme_fallback(name, &fallback);
         themes.default_theme()
     })
@@ -199,13 +199,13 @@ fn load_theme(name: &str, dirs: &Dirs) -> Theme {
 
 fn warn_theme_fallback(name: &str, fallback: &ThemeFallback) {
     match fallback {
-        ThemeFallback::Unknown => diag::note(format_args!(
+        ThemeFallback::Unknown => diag::emit(format_args!(
             "unknown theme '{}', falling back to {DEFAULT_THEME} (see --list-themes)",
             escape_controls(name)
         )),
         ThemeFallback::Broken { path, error } => {
             warn_bad_theme(path, error);
-            diag::note(format_args!("falling back to {DEFAULT_THEME}"));
+            diag::emit(format_args!("falling back to {DEFAULT_THEME}"));
         }
     }
 }
@@ -219,12 +219,12 @@ fn warn_bad_theme(path: &Path, error: &str) {
 fn show_warning(warning: Warning) {
     match warning {
         Warning::File { path, message } => diag::warn(&path, &message),
-        Warning::Note(message) => diag::note(escape_controls(&message)),
+        Warning::Note(message) => diag::emit(escape_controls(&message)),
     }
 }
 
 /// Shows a problem with an input that `print_all` went on after.
-fn report(path: &Path, problem: Problem) {
+fn show_problem(path: &Path, problem: Problem) {
     match problem {
         Problem::Unreadable(e) => diag::warn(path, &describe(e)),
         Problem::CannotHighlight(reason @ GiveUp::Failed(_)) => diag::warn(
@@ -284,7 +284,15 @@ fn print_inputs(
     let PrintOutcome {
         input_failed,
         write_error,
-    } = print_all(&inputs, open, printer, &mut out, lines, headers, report);
+    } = print_all(
+        &inputs,
+        open,
+        printer,
+        &mut out,
+        lines,
+        headers,
+        show_problem,
+    );
 
     let flushed = match write_error {
         Some(e) => Err(e),
@@ -328,7 +336,7 @@ fn pager_or_stdout(spawned: Result<Pager, SpawnError>) -> Result<Option<Pager>> 
     match spawned {
         Ok(pager) => Ok(Some(pager)),
         Err(err @ SpawnError::DefaultMissing) => {
-            diag::note(err);
+            diag::emit(err);
             Ok(None)
         }
         Err(err) => Err(err.into()),
@@ -377,7 +385,7 @@ fn check_write(result: &io::Result<()>) -> Result<()> {
 
 /// Writes the output of a command that exits without printing the inputs
 /// (`--list-themes`, ...), with write errors handled like the normal output.
-fn print_and_exit(
+fn print_command_output(
     stdout: &io::Result<()>,
     write: impl FnOnce(&mut dyn Write) -> io::Result<()>,
 ) -> Result<ExitCode> {
@@ -407,12 +415,12 @@ fn print_cache_report(report: &CacheReport, out: &mut dyn Write) -> io::Result<(
 }
 
 fn load_themes(dirs: &Dirs) -> assets::Themes {
-    assets::Themes::load(assets::theme_dir(dirs).as_deref(), show_warning)
+    assets::Themes::scan(assets::theme_dir(dirs).as_deref(), show_warning)
 }
 
 fn list_themes(dirs: &Dirs, out: &mut dyn Write) -> io::Result<()> {
     let themes = load_themes(dirs);
-    let (names, broken) = themes.names();
+    let (names, broken) = themes.usable_names();
     for (path, error) in &broken {
         warn_bad_theme(path, error);
     }
@@ -423,7 +431,7 @@ fn list_themes(dirs: &Dirs, out: &mut dyn Write) -> io::Result<()> {
 }
 
 fn list_languages(dirs: &Dirs, out: &mut dyn Write) -> io::Result<()> {
-    let syntaxes = assets::syntaxes(dirs, show_warning);
+    let syntaxes = assets::load_syntaxes(dirs, show_warning);
     for (name, extensions) in highlight::languages(&syntaxes) {
         writeln!(out, "{name}: {}", extensions.join(", "))?;
     }

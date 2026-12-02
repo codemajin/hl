@@ -145,7 +145,7 @@ impl LineState {
     /// Called with each chunk of a line, the last of which ends with the
     /// newline (if the line has one). Writes the line number if one is due
     /// and returns whether the line should be printed.
-    pub fn begin_line(&mut self, line: &[u8], out: &mut impl Write) -> io::Result<bool> {
+    pub fn enter_chunk(&mut self, line: &[u8], out: &mut impl Write) -> io::Result<bool> {
         let printing = match self.cursor {
             Cursor::LineStart => self.start_line(line, out)?,
             Cursor::InLine { printing } => printing,
@@ -210,7 +210,7 @@ impl LineState {
         Ok(())
     }
 
-    /// Called after input was copied without going through `begin_line`,
+    /// Called after input was copied without going through `enter_chunk`,
     /// with whether its last byte was a newline.
     fn passed_through(&mut self, ends_line: bool) {
         self.cursor = if ends_line {
@@ -278,7 +278,7 @@ fn write_plain_chunked(
         if read_chunk(reader, &mut buf, limit)? == 0 {
             return lines.end_input(out);
         }
-        if !lines.begin_line(&buf, out)? {
+        if !lines.enter_chunk(&buf, out)? {
             continue;
         }
         if vis.any() {
@@ -567,7 +567,7 @@ mod tests {
         let mut lines = numbered(Numbering::None, None).with_highlight(highlight(&[line(1)]));
         let mut out = Vec::new();
         for chunk in [&b"bb"[..], b"bb", b"b\n"] {
-            assert!(lines.begin_line(chunk, &mut out).unwrap());
+            assert!(lines.enter_chunk(chunk, &mut out).unwrap());
             lines.write_raw(chunk, &mut out).unwrap();
         }
         assert_eq!(out, b"<bg>bbbbb\x1b[0m\n");
@@ -578,7 +578,7 @@ mod tests {
         let mut lines = numbered(Numbering::None, None).with_highlight(highlight(&[line(1)]));
         let mut out = Vec::new();
         for chunk in [&b"bb"[..], b"bb"] {
-            assert!(lines.begin_line(chunk, &mut out).unwrap());
+            assert!(lines.enter_chunk(chunk, &mut out).unwrap());
             lines.write_raw(chunk, &mut out).unwrap();
         }
         lines.end_input(&mut out).unwrap();
@@ -589,7 +589,7 @@ mod tests {
     fn does_not_reset_at_the_end_of_an_input_without_highlight() {
         let mut lines = numbered(Numbering::None, None).with_highlight(highlight(&[line(2)]));
         let mut out = Vec::new();
-        assert!(lines.begin_line(b"a", &mut out).unwrap());
+        assert!(lines.enter_chunk(b"a", &mut out).unwrap());
         lines.write_raw(b"a", &mut out).unwrap();
         lines.end_input(&mut out).unwrap();
         assert_eq!(out, b"a");

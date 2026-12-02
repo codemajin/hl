@@ -1,5 +1,5 @@
-//! Messages on stderr. Everything `hl` writes there goes through `note`,
-//! so its format is decided here. Only `main` calls `note` and `warn`: the
+//! Messages on stderr. Everything `hl` writes there goes through `emit`,
+//! so its format is decided here. Only `main` calls `emit` and `warn`: the
 //! other modules hand their problems to it, as a `Warning` for example.
 
 use std::{
@@ -23,7 +23,7 @@ pub enum Warning {
 /// Prints `hl: msg` on stderr. A failed write is ignored: there is nowhere
 /// left to report it, and it must change neither the output nor the exit
 /// code (`eprintln!` would panic, for example on a closed pipe).
-pub fn note(msg: impl fmt::Display) {
+pub fn emit(msg: impl fmt::Display) {
     let _ = writeln!(io::stderr().lock(), "hl: {msg}");
 }
 
@@ -31,7 +31,7 @@ pub fn note(msg: impl fmt::Display) {
 /// characters of `msg` are made visible too, as it may quote what the file
 /// holds, such as a key or a value of the config file.
 pub fn warn(path: &Path, msg: &str) {
-    note(format_args!(
+    emit(format_args!(
         "{}: {}",
         display_safe(path),
         escape_controls(msg)

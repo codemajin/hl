@@ -216,7 +216,7 @@ impl Printer {
         report: &mut dyn FnMut(&Path, Problem),
     ) -> io::Result<()> {
         // `-v`, `-E` and `-T` change how the lines are shown, which cannot be
-        // combined with highlighting. `Args::use_color` turns colors off with
+        // combined with highlighting. `Args::should_color` turns colors off with
         // them too, but the printer does not rely on that.
         // After a stall, highlighting another input could get stuck too, and
         // leave one more thread spinning (see `Highlighter::has_stalled`).

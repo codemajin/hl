@@ -563,7 +563,7 @@ impl Args {
     /// Whether to color the output, given whether it goes to a terminal.
     /// `cat -v` style output is never highlighted, so it matches cat, unless
     /// `--strip-ansi=always` removes the escape sequences first.
-    pub fn use_color(&self, tty: bool) -> bool {
+    pub fn should_color(&self, tty: bool) -> bool {
         !self.visibility().any()
             && match self.color {
                 ColorWhen::Always => true,
@@ -574,9 +574,9 @@ impl Args {
 
     /// Whether to remove the escape sequences of the input, given whether
     /// the output is colored.
-    pub fn strip_escapes(&self, color: bool) -> bool {
+    pub fn should_strip_escapes(&self, colored: bool) -> bool {
         match self.strip_ansi {
-            StripAnsi::Auto => color,
+            StripAnsi::Auto => colored,
             StripAnsi::Always => true,
             StripAnsi::Never => false,
         }
@@ -936,10 +936,10 @@ mod tests {
 
     #[test]
     fn color_follows_the_terminal_by_default() {
-        assert!(args(&[]).use_color(true));
-        assert!(!args(&[]).use_color(false));
-        assert!(args(&["--color=always"]).use_color(false));
-        assert!(!args(&["--color=never"]).use_color(true));
+        assert!(args(&[]).should_color(true));
+        assert!(!args(&[]).should_color(false));
+        assert!(args(&["--color=always"]).should_color(false));
+        assert!(!args(&["--color=never"]).should_color(true));
     }
 
     #[test]
@@ -963,16 +963,19 @@ mod tests {
     #[test]
     fn nonprinting_notation_is_never_colored() {
         for flag in ["-v", "-A", "-e", "-E", "-t", "-T"] {
-            assert!(!args(&["--color=always", flag]).use_color(true), "{flag}");
+            assert!(
+                !args(&["--color=always", flag]).should_color(true),
+                "{flag}"
+            );
         }
     }
 
     #[test]
     fn strips_escapes_only_when_colored_by_default() {
-        assert!(args(&[]).strip_escapes(true));
-        assert!(!args(&[]).strip_escapes(false));
-        assert!(args(&["--strip-ansi=always"]).strip_escapes(false));
-        assert!(!args(&["--strip-ansi=never"]).strip_escapes(true));
+        assert!(args(&[]).should_strip_escapes(true));
+        assert!(!args(&[]).should_strip_escapes(false));
+        assert!(args(&["--strip-ansi=always"]).should_strip_escapes(false));
+        assert!(!args(&["--strip-ansi=never"]).should_strip_escapes(true));
     }
 
     #[test]

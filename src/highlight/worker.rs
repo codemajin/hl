@@ -275,7 +275,7 @@ impl<'r> Pipeline<'r> {
             if lines.is_done() {
                 return Ok(Flow::Done);
             }
-            let print = lines.begin_line(&line.raw, out)?;
+            let print = lines.enter_chunk(&line.raw, out)?;
             match result {
                 Ok(escaped) if print => {
                     if line.bom {
@@ -314,7 +314,7 @@ impl<'r> Pipeline<'r> {
             if lines.is_done() {
                 return Ok(Flow::Done);
             }
-            if lines.begin_line(&line.raw, out)? {
+            if lines.enter_chunk(&line.raw, out)? {
                 lines.write_raw(&line.raw, out)?;
             }
         }

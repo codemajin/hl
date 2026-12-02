@@ -44,7 +44,7 @@ pub fn bundled_syntaxes() -> SyntaxSet {
 /// cache when it matches the files, and are merged on the spot otherwise,
 /// which is much slower and passes a reminder to `report`, along with the
 /// files that cannot be read.
-pub fn syntaxes(dirs: &Dirs, mut report: impl FnMut(Warning)) -> SyntaxSet {
+pub fn load_syntaxes(dirs: &Dirs, mut report: impl FnMut(Warning)) -> SyntaxSet {
     let files = syntax_files(dirs, &mut report);
     if files.is_empty() {
         return bundled_syntaxes();
@@ -105,7 +105,7 @@ fn syntax_dir(dirs: &Dirs) -> Option<PathBuf> {
     Some(dirs.config.as_ref()?.join("syntaxes"))
 }
 
-/// The directory of the custom themes, for `Themes::load`.
+/// The directory of the custom themes, for `Themes::scan`.
 pub fn theme_dir(dirs: &Dirs) -> Option<PathBuf> {
     Some(dirs.config.as_ref()?.join("themes"))
 }
@@ -256,7 +256,7 @@ impl fmt::Debug for Themes {
     }
 }
 
-/// Why `Themes::get` found no theme to use.
+/// Why `Themes::load` found no theme to use.
 #[derive(Debug)]
 pub enum ThemeFallback {
     /// No theme has the name.
@@ -273,7 +273,7 @@ enum Found<'a> {
 impl Themes {
     /// The bundled themes and the custom ones in `theme_dir`. A problem
     /// reading the directory goes to `report`.
-    pub fn load(theme_dir: Option<&Path>, mut report: impl FnMut(Warning)) -> Self {
+    pub fn scan(theme_dir: Option<&Path>, mut report: impl FnMut(Warning)) -> Self {
         let files =
             theme_dir.map_or_else(Vec::new, |dir| files_in(dir, THEME_EXTENSION, &mut report));
         let custom = files
@@ -292,7 +292,7 @@ impl Themes {
     /// The names of all themes that can be used, sorted, as listed by
     /// `--list-themes`, and the custom themes left out because they cannot
     /// be loaded, as `(path, error)` pairs in the order of their names.
-    pub fn names(&self) -> (Vec<&str>, Vec<(PathBuf, String)>) {
+    pub fn usable_names(&self) -> (Vec<&str>, Vec<(PathBuf, String)>) {
         let mut names = Vec::new();
         let mut broken = Vec::new();
         for name in self.all_names() {
@@ -314,7 +314,7 @@ impl Themes {
     /// The theme called `name`, or why there is none to use. The caller
     /// falls back to `default_theme`: an unknown theme is not fatal, so a
     /// typo in `HL_THEME` or the config file never hides the file contents.
-    pub fn get(&self, name: &str) -> Result<Theme, ThemeFallback> {
+    pub fn load(&self, name: &str) -> Result<Theme, ThemeFallback> {
         match self.find(name) {
             Some(Found::Bundled(theme)) => Ok(theme.clone()),
             Some(Found::Custom(path)) => load_theme(path).map_err(|error| ThemeFallback::Broken {
@@ -511,7 +511,7 @@ contexts:
             HLTEST_SYNTAX,
         );
         write(root.path(), "cache/syntaxes.bin", "not a cache");
-        let (merged, warnings) = collect(|report| syntaxes(&dirs, report));
+        let (merged, warnings) = collect(|report| load_syntaxes(&dirs, report));
         assert!(merged.find_syntax_by_name("HlTest").is_some());
         assert_eq!(
             warnings,
@@ -579,7 +579,7 @@ contexts:
         assert!(cached.find_syntax_by_name("HlTest").is_some());
 
         // The cache is used, with no reminder to build it.
-        let (loaded, warnings) = collect(|report| syntaxes(&dirs, report));
+        let (loaded, warnings) = collect(|report| load_syntaxes(&dirs, report));
         assert!(loaded.find_syntax_by_name("HlTest").is_some());
         assert_eq!(warnings, []);
 
@@ -607,7 +607,7 @@ contexts:
         for name in names {
             write(dir.path(), &format!("{name}.tmTheme"), RED_THEME);
         }
-        Themes::load(Some(dir.path()), |w| panic!("{w:?}"))
+        Themes::scan(Some(dir.path()), |w| panic!("{w:?}"))
     }
 
     /// The path of the custom theme that `name` finds, if it finds one.
@@ -637,7 +637,7 @@ contexts:
         assert_eq!(custom_path(&themes, "NORD"), Some(custom.as_path()));
         assert!(matches!(themes.find("Nord"), Some(Found::Bundled(_))));
         assert!(themes.find("nord").is_none());
-        assert!(matches!(themes.get("nord"), Err(ThemeFallback::Unknown)));
+        assert!(matches!(themes.load("nord"), Err(ThemeFallback::Unknown)));
     }
 
     #[test]
@@ -646,7 +646,7 @@ contexts:
         let themes = themes_with(&dir, &["Nord"]);
         assert!(custom_path(&themes, "Nord").is_some());
         assert!(custom_path(&themes, "nord").is_some());
-        let (names, broken) = themes.names();
+        let (names, broken) = themes.usable_names();
         assert_eq!(names.iter().filter(|&&n| n == "Nord").count(), 1);
         assert_eq!(broken, []);
     }
@@ -656,12 +656,12 @@ contexts:
         let dir = tempdir();
         let broken = write(dir.path(), "Broken.tmTheme", "not a theme\n");
         let themes = themes_with(&dir, &["Red"]);
-        let Err(ThemeFallback::Broken { path, error }) = themes.get("Broken") else {
+        let Err(ThemeFallback::Broken { path, error }) = themes.load("Broken") else {
             panic!("the theme must be broken");
         };
         assert_eq!(path, broken);
 
-        let (names, left_out) = themes.names();
+        let (names, left_out) = themes.usable_names();
         assert!(names.contains(&"Red"));
         assert!(!names.contains(&"Broken"));
         assert_eq!(left_out, [(broken, error)]);
@@ -669,9 +669,9 @@ contexts:
 
     #[test]
     fn loads_only_bundled_themes_without_a_directory() {
-        let themes = Themes::load(None, |w| panic!("{w:?}"));
+        let themes = Themes::scan(None, |w| panic!("{w:?}"));
         assert_eq!(themes.custom.len(), 0);
-        let (names, broken) = themes.names();
+        let (names, broken) = themes.usable_names();
         assert!(names.contains(&DEFAULT_THEME));
         assert_eq!(broken, []);
     }
@@ -702,7 +702,7 @@ contexts:
         let themes = themes_with(&dir, &["Red"]);
         let red = dir.path().join("Red.tmTheme");
         fs::remove_file(&red).unwrap();
-        let Err(ThemeFallback::Broken { path, error }) = themes.get("Red") else {
+        let Err(ThemeFallback::Broken { path, error }) = themes.load("Red") else {
             panic!("the theme must be broken");
         };
         assert_eq!(path, red);

@@ -323,7 +323,7 @@ impl Highlighter {
                 if pipeline.finish(out, lines)? == Flow::Done {
                     return Ok(());
                 }
-                if lines.begin_line(&buf, out)? {
+                if lines.enter_chunk(&buf, out)? {
                     lines.write_raw(&buf, out)?;
                 }
                 return plain_rest(reader, out, lines);
