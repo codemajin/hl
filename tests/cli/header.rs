@@ -24,7 +24,7 @@ fn prints_a_header_before_each_file() {
 }
 
 #[test]
-fn prints_a_header_for_a_single_input_and_stdin() {
+fn prints_a_header_for_stdin_as_standard_input() {
     let dir = tempdir();
     let files = files(dir.path(), &[("a.txt", "one\n")]);
     hl().args(["--header", "-"])
@@ -95,7 +95,7 @@ fn separates_files_the_same_way_in_every_mode() {
 }
 
 #[test]
-fn separates_unterminated_utf16_files() {
+fn separates_utf16_files_with_an_unfinished_line() {
     let dir = tempdir();
     let path = files(dir.path(), &[("utf16.txt", utf16_with_bom("x", false))]).remove(0);
     let files = [path.clone(), path];

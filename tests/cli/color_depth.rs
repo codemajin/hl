@@ -38,7 +38,7 @@ fn color_depth_option_overrides_detection() {
 }
 
 #[test]
-fn color_depth_can_be_set_from_env() {
+fn env_color_depth_beats_detection_but_not_the_option() {
     assert_depth(
         hl().env("COLORTERM", "truecolor")
             .env("HL_COLOR_DEPTH", "256"),

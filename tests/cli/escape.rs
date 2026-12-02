@@ -48,7 +48,7 @@ fn keeps_escape_sequences_with_strip_ansi_never() {
 }
 
 #[test]
-fn strips_escape_sequences_without_color_when_always() {
+fn strips_escape_sequences_without_color_with_strip_ansi_always() {
     hl().args(["--strip-ansi", "always"])
         .write_stdin(ESCAPED_INPUT)
         .assert()
@@ -163,7 +163,7 @@ const VISIBLE_NAME: &str = r"x\x1b]0;PWN\x07y";
 
 #[cfg(unix)]
 #[test]
-fn shows_control_characters_of_file_names_in_headers() {
+fn makes_control_characters_visible_in_file_names_in_headers() {
     let dir = tempdir();
     let files = files(dir.path(), &[(ESCAPED_NAME, "one\n")]);
     let out = hl().arg("--header").args(&files).assert().success();
@@ -177,7 +177,7 @@ fn shows_control_characters_of_file_names_in_headers() {
 }
 
 #[test]
-fn shows_control_characters_of_file_names_in_errors() {
+fn makes_control_characters_visible_in_file_names_in_errors() {
     let dir = tempdir();
     let missing = dir.path().join(ESCAPED_NAME);
     let out = hl().arg(&missing).assert().code(1);
@@ -187,7 +187,7 @@ fn shows_control_characters_of_file_names_in_errors() {
 }
 
 #[test]
-fn shows_control_characters_of_theme_names() {
+fn makes_control_characters_visible_in_theme_names() {
     hl().env("HL_THEME", "t\x1b[2J")
         .args(["--color", "always"])
         .arg(fixture("sample.toml"))
@@ -198,7 +198,7 @@ fn shows_control_characters_of_theme_names() {
 }
 
 #[test]
-fn shows_control_characters_of_fatal_errors() {
+fn makes_control_characters_visible_in_fatal_errors() {
     hl().args(["-l", "no\x1b]0;PWN\x07such"])
         .write_stdin("a\n")
         .assert()
@@ -207,7 +207,7 @@ fn shows_control_characters_of_fatal_errors() {
 }
 
 #[test]
-fn shows_control_characters_of_config_entries() {
+fn makes_control_characters_visible_in_config_entries() {
     let dir = tempdir();
     let config = files(
         dir.path(),
@@ -238,7 +238,7 @@ map-syntax = ["bad\u001b[32mY", "*.q:no\u001b[34mW"]
 }
 
 #[test]
-fn shows_control_characters_of_broken_config_files() {
+fn makes_control_characters_visible_in_broken_config_files() {
     let dir = tempdir();
     let config = files(dir.path(), &[("config.toml", "color = \"\x1b[2J\"\n")]);
     hl_with_config(&config[0])

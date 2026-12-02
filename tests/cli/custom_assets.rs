@@ -257,7 +257,7 @@ contexts:
 ";
 
 #[test]
-fn prints_the_rest_plain_when_highlighting_hangs() {
+fn prints_the_rest_plain_after_a_stall() {
     let assets = Assets::new();
     assets.syntax("Loop", LOOPING_SYNTAX);
     let file = files(assets.dir(), &[("a.loop", "a\nx\nb\n")]);

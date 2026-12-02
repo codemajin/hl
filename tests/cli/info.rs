@@ -42,7 +42,7 @@ fn rejects_unknown_shell() {
 
 /// Completions do not depend on the config file, like the man page.
 #[test]
-fn prints_completions_without_config() {
+fn prints_completions_ignoring_the_config() {
     let dir = tempdir();
     let config = files(dir.path(), &[("config.toml", "theme = \"Nord\"\n")]);
     let expected = hl()
@@ -62,7 +62,7 @@ fn prints_completions_without_config() {
 
 /// The man page shows the built-in defaults, not those of the config file.
 #[test]
-fn prints_man_page_without_config() {
+fn prints_the_man_page_ignoring_the_config() {
     let dir = tempdir();
     let config = files(dir.path(), &[("config.toml", "theme = \"Nord\"\n")]);
     hl_with_config(&config[0])
@@ -88,7 +88,7 @@ fn prints_help_with_config_defaults() {
 
 /// The `--no-*` options are left out of `-h` to keep it short.
 #[test]
-fn shows_no_options_only_in_long_help() {
+fn shows_the_no_flags_only_in_long_help() {
     hl().arg("-h")
         .assert()
         .success()

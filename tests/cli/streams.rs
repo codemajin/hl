@@ -60,7 +60,7 @@ fn reports_write_errors_of_early_exit_commands() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn clear_cache_prints_nothing_to_fail_on() {
+fn clear_cache_succeeds_when_stdout_is_full() {
     let output = early_exit_command(&["--clear-cache"])
         .stdout(fs::File::create("/dev/full").unwrap())
         .output()

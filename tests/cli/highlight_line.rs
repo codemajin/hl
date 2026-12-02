@@ -62,7 +62,7 @@ fn highlights_with_the_color_depth() {
 }
 
 #[test]
-fn ignores_highlighted_lines_without_color() {
+fn ignores_highlighted_lines_without_color_or_with_cat_notation() {
     let dir = tempdir();
     let path = lines_fixture(dir.path());
     hl().args(["-H", "2"])

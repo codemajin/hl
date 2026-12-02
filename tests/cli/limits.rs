@@ -124,7 +124,7 @@ fn reads_limits_from_env() {
 }
 
 #[test]
-fn keeps_numbering_and_squeezing_across_the_switch() {
+fn keeps_numbering_and_squeezing_after_switching_to_plain() {
     let dir = tempdir();
     let mut content = b"let a = 1;\n\n\n".to_vec();
     content.extend_from_slice("x".repeat(100).as_bytes());

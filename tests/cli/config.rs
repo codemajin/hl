@@ -131,7 +131,7 @@ fn command_line_beats_env_beats_config() {
 }
 
 #[test]
-fn command_line_overrides_the_config_color() {
+fn command_line_color_beats_the_config() {
     let dir = tempdir();
     let config = files(dir.path(), &[("config.toml", "color = \"always\"\n")]);
     let content = fs::read(fixture("sample.toml")).unwrap();
@@ -296,7 +296,7 @@ fn reports_an_invalid_env_value_by_its_name_with_a_config() {
 }
 
 #[test]
-fn warns_about_config_mappings_of_the_wrong_type() {
+fn warns_about_config_entries_of_the_wrong_type() {
     let dir = tempdir();
     for (content, warning) in [
         (
