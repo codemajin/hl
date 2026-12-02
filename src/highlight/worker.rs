@@ -44,7 +44,7 @@ type LineResult = Result<String, String>;
 /// The results of a batch cut short: those of the lines highlighted before
 /// the worker stopped, and why it stopped.
 struct Stopped {
-    done: Vec<LineResult>,
+    partial: Vec<LineResult>,
     reason: GiveUp,
 }
 
@@ -60,7 +60,7 @@ pub(super) struct Worker {
     batches: Sender<Vec<String>>,
     results: Receiver<Vec<LineResult>>,
     /// The results of the batch being highlighted, so far.
-    done: Arc<Mutex<Vec<LineResult>>>,
+    partial: Arc<Mutex<Vec<LineResult>>>,
     /// The number of lines highlighted so far.
     progress: Arc<AtomicU64>,
     stall_timeout: Duration,
@@ -79,38 +79,40 @@ impl Worker {
         let (batch_tx, batch_rx) = mpsc::channel::<Vec<String>>();
         let (result_tx, result_rx) = mpsc::channel();
         let progress = Arc::new(AtomicU64::new(0));
-        let done = Arc::new(Mutex::new(Vec::new()));
-        let (finished, results) = (Arc::clone(&progress), Arc::clone(&done));
+        let partial = Arc::new(Mutex::new(Vec::new()));
         thread::Builder::new()
             .name("highlight".to_string())
-            .spawn(move || {
-                let mut hl = HighlightLines::new(&syntax, &theme);
-                for batch in batch_rx {
-                    let mut failed = false;
-                    for line in &batch {
-                        let result = hl
-                            .highlight_line(line, syntax.set())
-                            .map(|ranges| foreground_escaped(&ranges, depth))
-                            .map_err(|e| e.to_string());
-                        failed = result.is_err();
-                        lock(&results).push(result);
-                        finished.fetch_add(1, Ordering::Relaxed);
-                        if failed {
-                            break;
+            .spawn({
+                let (progress, partial) = (Arc::clone(&progress), Arc::clone(&partial));
+                move || {
+                    let mut hl = HighlightLines::new(&syntax, &theme);
+                    for batch in batch_rx {
+                        let mut failed = false;
+                        for line in &batch {
+                            let result = hl
+                                .highlight_line(line, syntax.set())
+                                .map(|ranges| foreground_escaped(&ranges, depth))
+                                .map_err(|e| e.to_string());
+                            failed = result.is_err();
+                            lock(&partial).push(result);
+                            progress.fetch_add(1, Ordering::Relaxed);
+                            if failed {
+                                break;
+                            }
                         }
-                    }
-                    let results = std::mem::take(&mut *lock(&results));
-                    // syntect's state is broken after an error, and the other
-                    // end hangs up once it stops highlighting.
-                    if result_tx.send(results).is_err() || failed {
-                        return;
+                        let results = std::mem::take(&mut *lock(&partial));
+                        // syntect's state is broken after an error, and the
+                        // other end hangs up once it stops highlighting.
+                        if result_tx.send(results).is_err() || failed {
+                            return;
+                        }
                     }
                 }
             })?;
         Ok(Self {
             batches: batch_tx,
             results: result_rx,
-            done,
+            partial,
             progress,
             stall_timeout,
         })
@@ -154,8 +156,8 @@ impl Worker {
         if let Ok(results) = self.results.try_recv() {
             return Ok(results);
         }
-        let done = std::mem::take(&mut *lock(&self.done));
-        Err(Stopped { done, reason })
+        let partial = std::mem::take(&mut *lock(&self.partial));
+        Err(Stopped { partial, reason })
     }
 }
 
@@ -264,7 +266,7 @@ impl<'r> Pipeline<'r> {
     fn print_batch(&mut self, out: &mut impl Write, lines: &mut LineState) -> io::Result<Flow> {
         let (results, stopped) = match self.worker.recv() {
             Ok(results) => (results, None),
-            Err(Stopped { done, reason }) => (done, Some(reason)),
+            Err(Stopped { partial, reason }) => (partial, Some(reason)),
         };
         self.in_flight -= 1;
         for result in results {
@@ -272,7 +274,7 @@ impl<'r> Pipeline<'r> {
                 .pending
                 .pop_front()
                 .expect("each result is for a pending line");
-            if lines.is_done() {
+            if lines.is_past_range() {
                 return Ok(Flow::Done);
             }
             let print = lines.enter_chunk(&line.raw, out)?;
@@ -311,7 +313,7 @@ impl<'r> Pipeline<'r> {
         }
         (self.on_give_up)(reason);
         while let Some(line) = self.pending.pop_front() {
-            if lines.is_done() {
+            if lines.is_past_range() {
                 return Ok(Flow::Done);
             }
             if lines.enter_chunk(&line.raw, out)? {
@@ -334,14 +336,14 @@ mod tests {
         let worker = Worker {
             batches,
             results,
-            done: Arc::default(),
+            partial: Arc::default(),
             progress: Arc::default(),
             stall_timeout: STALL_TIMEOUT,
         };
-        let Err(Stopped { done, reason }) = worker.recv() else {
+        let Err(Stopped { partial, reason }) = worker.recv() else {
             panic!("received results from a worker that hung up");
         };
-        assert_eq!(done, Vec::<LineResult>::new());
+        assert_eq!(partial, Vec::<LineResult>::new());
         assert_eq!(
             reason,
             GiveUp::Failed("the highlighter stopped".to_string())

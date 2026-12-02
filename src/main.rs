@@ -24,7 +24,7 @@ use std::{
 };
 
 use anyhow::{Result, anyhow, bail};
-use assets::{CacheReport, DEFAULT_THEME, ThemeFallback};
+use assets::{CacheOutcome, DEFAULT_THEME, ThemeFallback};
 use cli::{Args, Origin, PagingWhen, UserMapping};
 use config::{Config, Dirs};
 use diag::{Warning, describe, describe_error, escape_controls};
@@ -73,13 +73,13 @@ fn run(args: &Args, dirs: &Dirs, stdout: &io::Result<()>) -> Result<ExitCode> {
         .then(|| Arc::new(assets::load_syntaxes(dirs, show_warning)));
     let printer = build_printer(args, color, syntaxes, || load_theme(&args.theme, dirs))?;
     let lines = build_line_state(args, printer.highlighter.as_ref());
-    let pager = pager_env(|name| env::var_os(name));
+    let pager_env = read_pager_env(|name| env::var_os(name));
     print_inputs(
         args,
         &printer,
         lines,
         OutputMode { color, tty },
-        &pager,
+        &pager_env,
         stdout,
     )
 }
@@ -102,8 +102,8 @@ fn run_info_command(args: &Args, dirs: &Dirs, stdout: &io::Result<()>) -> Result
     } else if args.man {
         print_command_output(stdout, |out| cli::print_man(out))?
     } else if args.build_cache {
-        let report = assets::build_cache(dirs, show_warning)?;
-        print_command_output(stdout, |out| print_cache_report(&report, out))?
+        let outcome = assets::build_cache(dirs, show_warning)?;
+        print_command_output(stdout, |out| print_cache_outcome(&outcome, out))?
     } else if args.clear_cache {
         assets::clear_cache(dirs)?;
         ExitCode::SUCCESS
@@ -246,7 +246,7 @@ fn build_line_state(args: &Args, highlighter: Option<&Highlighter>) -> LineState
     let lines = LineState::new(args.numbering(), args.squeeze_blank, args.line_range);
     match highlighter {
         Some(hl) if !args.highlight_line.is_empty() => lines.with_highlight(LineHighlight {
-            lines: args.highlight_line.clone(),
+            ranges: args.highlight_line.clone(),
             sgr: hl.line_highlight_sgr(),
         }),
         _ => lines,
@@ -312,7 +312,7 @@ fn print_inputs(
 
 /// `$PAGER` and `$LESS`, as `getenv` returns them. A `PAGER` that is not
 /// valid Unicode counts as unset.
-fn pager_env(getenv: impl Fn(&str) -> Option<OsString>) -> PagerEnv {
+fn read_pager_env(getenv: impl Fn(&str) -> Option<OsString>) -> PagerEnv {
     PagerEnv {
         pager: getenv("PAGER").and_then(|v| v.into_string().ok()),
         // An empty `LESS` gives `less` no options, so it counts as unset.
@@ -320,13 +320,13 @@ fn pager_env(getenv: impl Fn(&str) -> Option<OsString>) -> PagerEnv {
     }
 }
 
-/// Starts the pager that `env` chooses, when `when` asks for one and
+/// Starts the pager that `pager_env` chooses, when `when` asks for one and
 /// `tty` tells that stdout is a terminal.
-fn start_pager(when: PagingWhen, tty: bool, env: &PagerEnv) -> Result<Option<Pager>> {
+fn start_pager(when: PagingWhen, tty: bool, pager_env: &PagerEnv) -> Result<Option<Pager>> {
     if !when.should_page(tty) {
         return Ok(None);
     }
-    pager_or_stdout(Pager::spawn(env, when))
+    pager_or_stdout(Pager::spawn(pager_env, when))
 }
 
 /// The pager that `spawned` started, or `None` with a warning when the
@@ -395,16 +395,16 @@ fn print_command_output(
     Ok(ExitCode::SUCCESS)
 }
 
-fn print_cache_report(report: &CacheReport, out: &mut dyn Write) -> io::Result<()> {
-    match report {
-        CacheReport::Empty { dir } => {
+fn print_cache_outcome(outcome: &CacheOutcome, out: &mut dyn Write) -> io::Result<()> {
+    match outcome {
+        CacheOutcome::Empty { dir } => {
             writeln!(
                 out,
                 "no custom syntaxes in {}, nothing to cache",
                 dir.display()
             )
         }
-        CacheReport::Cached { added, total, path } => {
+        CacheOutcome::Cached { added, total, path } => {
             writeln!(
                 out,
                 "cached {added} of {total} custom syntaxes in {}",
@@ -626,15 +626,15 @@ mod tests {
     fn an_empty_less_counts_as_unset() {
         for (less, set) in [(None, false), (Some(""), false), (Some("-R"), true)] {
             let vars: Vec<_> = less.map(|v| ("LESS", v)).into_iter().collect();
-            assert_eq!(pager_env(getenv(&vars)).less_set, set, "LESS={less:?}");
+            assert_eq!(read_pager_env(getenv(&vars)).less_set, set, "LESS={less:?}");
         }
     }
 
     #[test]
     fn reads_the_pager_from_pager() {
-        assert_eq!(pager_env(getenv(&[])).pager, None);
-        let env = pager_env(getenv(&[("PAGER", "less -S")]));
-        assert_eq!(env.pager.as_deref(), Some("less -S"));
+        assert_eq!(read_pager_env(getenv(&[])).pager, None);
+        let pager_env = read_pager_env(getenv(&[("PAGER", "less -S")]));
+        assert_eq!(pager_env.pager.as_deref(), Some("less -S"));
     }
 
     #[test]

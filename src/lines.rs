@@ -42,20 +42,20 @@ impl LineRange {
 /// The lines of each input to show with a background (`--highlight-line`).
 #[derive(Debug, Clone)]
 pub struct LineHighlight {
-    pub lines: Vec<LineRange>,
+    pub ranges: Vec<LineRange>,
     /// The escape sequence that sets the background.
     pub sgr: String,
 }
 
 impl LineHighlight {
     fn contains(&self, line: u64) -> bool {
-        self.lines.iter().any(|r| r.contains(line))
+        self.ranges.iter().any(|r| r.contains(line))
     }
 }
 
 /// Where the output is within the current line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Cursor {
+enum LinePosition {
     /// Before the first byte of a line.
     LineStart,
     /// Inside a line, which is being printed or skipped.
@@ -74,13 +74,13 @@ pub struct LineState {
     squeeze: bool,
     range: Option<LineRange>,
     highlight: Option<LineHighlight>,
-    line_no: u64,
+    line_number: u64,
     /// Lines started in the current input.
-    input_line: u64,
+    input_line_count: u64,
     prev_blank: bool,
     /// Whether the current line was started with the highlight background.
     highlighted: bool,
-    cursor: Cursor,
+    position: LinePosition,
 }
 
 impl LineState {
@@ -90,11 +90,11 @@ impl LineState {
             squeeze,
             range,
             highlight: None,
-            line_no: 0,
-            input_line: 0,
+            line_number: 0,
+            input_line_count: 0,
             prev_blank: false,
             highlighted: false,
-            cursor: Cursor::LineStart,
+            position: LinePosition::LineStart,
         }
     }
 
@@ -115,11 +115,11 @@ impl LineState {
 
     /// True when the rest of the current input is past the line range, so
     /// it does not need to be read.
-    pub fn is_done(&self) -> bool {
-        self.cursor == Cursor::LineStart
+    pub fn is_past_range(&self) -> bool {
+        self.position == LinePosition::LineStart
             && self
                 .range_last()
-                .is_some_and(|last| self.input_line >= last)
+                .is_some_and(|last| self.input_line_count >= last)
     }
 
     /// The last line of each input to print, if the line range has an end.
@@ -136,10 +136,10 @@ impl LineState {
     pub fn start_input(&mut self, out: &mut impl Write) -> io::Result<()> {
         if self.range.is_some() {
             self.separate(out)?;
-            self.line_no = 0;
-            self.input_line = 0;
+            self.line_number = 0;
+            self.input_line_count = 0;
         } else {
-            self.input_line = u64::from(self.cursor != Cursor::LineStart);
+            self.input_line_count = u64::from(self.position != LinePosition::LineStart);
         }
         Ok(())
     }
@@ -148,14 +148,14 @@ impl LineState {
     /// newline (if the line has one). Writes the line number if one is due
     /// and returns whether the line should be printed.
     pub fn enter_chunk(&mut self, line: &[u8], out: &mut impl Write) -> io::Result<bool> {
-        let printing = match self.cursor {
-            Cursor::LineStart => self.start_line(line, out)?,
-            Cursor::InLine { printing } => printing,
+        let printing = match self.position {
+            LinePosition::LineStart => self.start_line(line, out)?,
+            LinePosition::InLine { printing } => printing,
         };
-        self.cursor = if line.ends_with(b"\n") {
-            Cursor::LineStart
+        self.position = if line.ends_with(b"\n") {
+            LinePosition::LineStart
         } else {
-            Cursor::InLine { printing }
+            LinePosition::InLine { printing }
         };
         Ok(printing)
     }
@@ -170,14 +170,14 @@ impl LineState {
             Numbering::NonBlank => !blank,
         };
         self.highlighted = false;
-        self.input_line += 1;
+        self.input_line_count += 1;
         if let Some(range) = self.range {
             // Skipped and squeezed lines are counted too, to keep the
             // numbers of the input.
             if numbered {
-                self.line_no += 1;
+                self.line_number += 1;
             }
-            if !range.contains(self.input_line) {
+            if !range.contains(self.input_line_count) {
                 return Ok(false);
             }
         }
@@ -186,16 +186,16 @@ impl LineState {
         }
         self.prev_blank = blank;
         if let Some(highlight) = &self.highlight
-            && highlight.contains(self.input_line)
+            && highlight.contains(self.input_line_count)
         {
             out.write_all(highlight.sgr.as_bytes())?;
             self.highlighted = true;
         }
         if numbered {
             if self.range.is_none() {
-                self.line_no += 1;
+                self.line_number += 1;
             }
-            write!(out, "{:>6}\t", self.line_no)?;
+            write!(out, "{:>6}\t", self.line_number)?;
         }
         Ok(true)
     }
@@ -204,10 +204,10 @@ impl LineState {
     /// input (a header), so that it starts on its own line and squeezing
     /// does not reach across it.
     pub fn separate(&mut self, out: &mut impl Write) -> io::Result<()> {
-        if self.cursor == (Cursor::InLine { printing: true }) {
+        if self.position == (LinePosition::InLine { printing: true }) {
             out.write_all(b"\n")?;
         }
-        self.cursor = Cursor::LineStart;
+        self.position = LinePosition::LineStart;
         self.prev_blank = false;
         Ok(())
     }
@@ -215,10 +215,10 @@ impl LineState {
     /// Called after input was copied without going through `enter_chunk`,
     /// with whether its last byte was a newline.
     fn passed_through(&mut self, ends_line: bool) {
-        self.cursor = if ends_line {
-            Cursor::LineStart
+        self.position = if ends_line {
+            LinePosition::LineStart
         } else {
-            Cursor::InLine { printing: true }
+            LinePosition::InLine { printing: true }
         };
     }
 
@@ -239,7 +239,7 @@ impl LineState {
     /// Called at the end of an input. Ends the highlight background of a
     /// line left unfinished by `write_raw`.
     pub fn end_input(&self, out: &mut impl Write) -> io::Result<()> {
-        if self.highlighted && self.cursor == (Cursor::InLine { printing: true }) {
+        if self.highlighted && self.position == (LinePosition::InLine { printing: true }) {
             out.write_all(RESET.as_bytes())?;
         }
         Ok(())
@@ -273,7 +273,7 @@ fn write_plain_chunked(
     }
     let mut buf = Vec::new();
     loop {
-        if lines.is_done() {
+        if lines.is_past_range() {
             return Ok(());
         }
         buf.clear();
@@ -532,9 +532,9 @@ mod tests {
         assert_eq!(out, b"     1\tab\n");
     }
 
-    fn highlight(lines: &[LineRange]) -> LineHighlight {
+    fn highlight(ranges: &[LineRange]) -> LineHighlight {
         LineHighlight {
-            lines: lines.to_vec(),
+            ranges: ranges.to_vec(),
             sgr: "<bg>".to_string(),
         }
     }

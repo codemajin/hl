@@ -286,11 +286,11 @@ impl Highlighter {
         let range_last = lines.range_last();
         let mut total: u64 = 0;
         // Whole lines read from this input. The lines wait in the pipeline
-        // before they are printed, so `lines.is_done()` comes too late to
+        // before they are printed, so `lines.is_past_range()` comes too late to
         // keep the lines past the range from being read.
         let mut read_lines: u64 = 0;
         loop {
-            if lines.is_done() {
+            if lines.is_past_range() {
                 return Ok(());
             }
             let mut buf = Vec::new();
@@ -735,7 +735,7 @@ mod tests {
         let mut hl = highlighter(&syntaxes, &[]);
         hl.depth = depth;
         let highlight = LineHighlight {
-            lines: vec![LineRange {
+            ranges: vec![LineRange {
                 first: 2,
                 last: Some(2),
             }],

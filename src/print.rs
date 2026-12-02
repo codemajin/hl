@@ -57,8 +57,8 @@ pub fn print_all<'p, W: Write>(
 ) -> PrintOutcome {
     let mut input_failed = false;
     for input in inputs {
-        let result = open(input).and_then(|source| {
-            let mut reader = BufReader::with_capacity(READ_BUF_BYTES, source.source);
+        let result = open(input).and_then(|opened| {
+            let mut reader = BufReader::with_capacity(READ_BUF_BYTES, opened.source);
             // A file that cannot be opened gets no header, like with `head`,
             // nor does one that opens but cannot be read, like a directory.
             reader.fill_buf()?;
@@ -68,8 +68,8 @@ pub fn print_all<'p, W: Write>(
             lines.start_input(out)?;
             printer.print(
                 &mut reader,
-                source.path,
-                source.too_large,
+                opened.path,
+                opened.too_large,
                 out,
                 &mut lines,
                 &mut report,

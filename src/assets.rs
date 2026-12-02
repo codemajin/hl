@@ -62,7 +62,7 @@ pub fn load_syntaxes(dirs: &Dirs, mut report: impl FnMut(Warning)) -> SyntaxSet 
 
 /// What `build_cache` did.
 #[derive(Debug)]
-pub enum CacheReport {
+pub enum CacheOutcome {
     /// There are no custom syntaxes in `dir`, so any old cache was removed.
     Empty { dir: PathBuf },
     /// `added` of `total` custom syntaxes were cached in `path`.
@@ -75,18 +75,18 @@ pub enum CacheReport {
 
 /// Merges the custom syntaxes and writes them to the cache. The files that
 /// cannot be read go to `report`.
-pub fn build_cache(dirs: &Dirs, mut report: impl FnMut(Warning)) -> Result<CacheReport> {
+pub fn build_cache(dirs: &Dirs, mut report: impl FnMut(Warning)) -> Result<CacheOutcome> {
     let path = cache_path(dirs).ok_or_else(|| anyhow!("no cache directory (set {CACHE_VAR})"))?;
     let files = syntax_files(dirs, &mut report);
     if files.is_empty() {
         remove_cache(&path)?;
         let dir = syntax_dir(dirs).unwrap_or_default();
-        return Ok(CacheReport::Empty { dir });
+        return Ok(CacheOutcome::Empty { dir });
     }
     let fingerprint = fingerprint(&files);
     let (syntaxes, added) = merge(&files, &mut report);
     write_cache(&path, &fingerprint, syntaxes).with_context(|| path.display().to_string())?;
-    Ok(CacheReport::Cached {
+    Ok(CacheOutcome::Cached {
         added,
         total: files.len(),
         path,
@@ -539,7 +539,7 @@ contexts:
         let (report, warnings) = collect(|report| build_cache(&dirs, report));
         assert!(matches!(
             report,
-            Ok(CacheReport::Cached {
+            Ok(CacheOutcome::Cached {
                 added: 1,
                 total: 2,
                 ..
@@ -565,7 +565,7 @@ contexts:
             HLTEST_SYNTAX,
         );
         let (report, warnings) = collect(|report| build_cache(&dirs, report));
-        let Ok(CacheReport::Cached {
+        let Ok(CacheOutcome::Cached {
             added: 1,
             total: 1,
             path,
