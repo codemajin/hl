@@ -4,7 +4,7 @@
 use predicates::prelude::*;
 
 use crate::common::{
-    colored, files, fixture, has_csi, hl, hl_with_config, strip_sgr, tempdir, utf16_with_bom,
+    colored, fixture, has_csi, hl, hl_with_config, strip_sgr, tempdir, utf16_with_bom, write_files,
 };
 
 /// The issue's example, with an OSC title, a hyperlink and colors.
@@ -95,7 +95,7 @@ fn strips_escape_sequences_from_utf16_after_decoding() {
 #[test]
 fn strips_escape_sequences_from_utf16_over_the_size_limit() {
     let dir = tempdir();
-    let path = files(
+    let path = write_files(
         dir.path(),
         &[("large-utf16.txt", utf16_with_bom("a\x1b]0;P\x07b\n", false))],
     );
@@ -165,7 +165,7 @@ const VISIBLE_NAME: &str = r"x\x1b]0;PWN\x07y";
 #[test]
 fn makes_control_characters_visible_in_file_names_in_headers() {
     let dir = tempdir();
-    let files = files(dir.path(), &[(ESCAPED_NAME, "one\n")]);
+    let files = write_files(dir.path(), &[(ESCAPED_NAME, "one\n")]);
     let out = hl().arg("--header").args(&files).assert().success();
     let stdout = &out.get_output().stdout;
     let text = String::from_utf8_lossy(stdout);
@@ -209,7 +209,7 @@ fn makes_control_characters_visible_in_fatal_errors() {
 #[test]
 fn makes_control_characters_visible_in_config_entries() {
     let dir = tempdir();
-    let config = files(
+    let config = write_files(
         dir.path(),
         &[(
             "config.toml",
@@ -240,7 +240,7 @@ map-syntax = ["bad\u001b[32mY", "*.q:no\u001b[34mW"]
 #[test]
 fn makes_control_characters_visible_in_broken_config_files() {
     let dir = tempdir();
-    let config = files(dir.path(), &[("config.toml", "color = \"\x1b[2J\"\n")]);
+    let config = write_files(dir.path(), &[("config.toml", "color = \"\x1b[2J\"\n")]);
     hl_with_config(&config[0])
         .write_stdin("a\n")
         .assert()
@@ -253,7 +253,7 @@ fn makes_control_characters_visible_in_broken_config_files() {
 #[test]
 fn reads_strip_ansi_from_the_config() {
     let dir = tempdir();
-    let config = files(dir.path(), &[("config.toml", "strip-ansi = \"never\"\n")]);
+    let config = write_files(dir.path(), &[("config.toml", "strip-ansi = \"never\"\n")]);
     let out = colored(
         hl_with_config(&config[0])
             .args(["-l", "txt"])

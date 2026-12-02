@@ -3,7 +3,7 @@
 use assert_cmd::Command;
 use predicates::prelude::*;
 
-use crate::common::{colored, files, fixture, hl, lines_fixture, stdout, strip_sgr, tempdir};
+use crate::common::{colored, fixture, hl, lines_fixture, stdout, strip_sgr, tempdir, write_files};
 
 const BACKGROUND: &str = "\x1b[48;";
 
@@ -80,7 +80,7 @@ fn ignores_highlighted_lines_without_color_or_with_cat_notation() {
 #[test]
 fn highlights_the_lines_of_each_input() {
     let dir = tempdir();
-    let files = files(
+    let files = write_files(
         dir.path(),
         &[("a.txt", "a1\na2\na3\n"), ("b.txt", "b1\nb2\n")],
     );

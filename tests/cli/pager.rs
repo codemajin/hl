@@ -120,7 +120,7 @@ fn pages_the_output_on_a_terminal() {
 fn a_pager_that_quits_early_is_not_an_error() {
     let dir = tempdir();
     // Far more than a pipe holds, so that writing to the pager fails.
-    let input = crate::common::files(dir.path(), &[("big.txt", "line\n".repeat(200_000))]);
+    let input = crate::common::write_files(dir.path(), &[("big.txt", "line\n".repeat(200_000))]);
     let Some((status, terminal)) = on_a_terminal(
         "a_pager_that_quits_early_is_not_an_error",
         dir.path(),

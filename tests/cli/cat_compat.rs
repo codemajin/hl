@@ -5,12 +5,12 @@ use std::{
     sync::OnceLock,
 };
 
-use crate::common::{colored, files, has_csi, hl, stdout, strip_sgr, tempdir};
+use crate::common::{colored, has_csi, hl, stdout, strip_sgr, tempdir, write_files};
 
 #[test]
 fn numbers_lines_across_files() {
     let dir = tempdir();
-    let files = files(dir.path(), &[("a.txt", "one\ntwo\n"), ("b.txt", "three\n")]);
+    let files = write_files(dir.path(), &[("a.txt", "one\ntwo\n"), ("b.txt", "three\n")]);
     hl().arg("-n")
         .args(&files)
         .assert()
@@ -29,7 +29,7 @@ fn cat_fixtures(dir: &Path, prefix: &str, binary: bool) -> Vec<PathBuf> {
         first.extend_from_slice(b"\x01\x1b\x7f\x80\x89\xa0\xff\n");
     }
     first.extend_from_slice(b"}\n\n\nno newline");
-    files(
+    write_files(
         dir,
         &[
             (format!("{prefix}-1.rs").as_str(), first),
@@ -353,7 +353,7 @@ fn matches_gnu_cat() {
 #[test]
 fn numbering_continues_a_line_across_files() {
     let dir = tempdir();
-    let files = files(
+    let files = write_files(
         dir.path(),
         &[("partial-a.txt", "a"), ("partial-b.txt", "\n\nb\n")],
     );

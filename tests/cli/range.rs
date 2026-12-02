@@ -2,7 +2,7 @@
 
 use predicates::prelude::*;
 
-use crate::common::{colored, files, fixture, hl, lines_fixture, tempdir};
+use crate::common::{colored, fixture, hl, lines_fixture, tempdir, write_files};
 
 #[test]
 fn prints_a_line_range() {
@@ -42,7 +42,7 @@ fn rejects_an_invalid_line_range_with_status_2() {
 #[test]
 fn numbers_a_line_range_with_the_input_line_numbers() {
     let dir = tempdir();
-    let path = files(dir.path(), &[("blank.txt", "1\n\n3\n\n\n6\n")]).remove(0);
+    let path = write_files(dir.path(), &[("blank.txt", "1\n\n3\n\n\n6\n")]).remove(0);
     for (opts, expected) in [
         (&["-n"][..], "     3\t3\n     4\t\n     5\t\n     6\t6\n"),
         (&["-b"], "     2\t3\n\n\n     3\t6\n"),
@@ -61,7 +61,7 @@ fn numbers_a_line_range_with_the_input_line_numbers() {
 #[test]
 fn applies_a_line_range_to_each_input() {
     let dir = tempdir();
-    let files = files(
+    let files = write_files(
         dir.path(),
         &[("a.txt", "a1\na2\na3\n"), ("b.txt", "b1\nb2\n")],
     );
@@ -84,7 +84,7 @@ fn applies_a_line_range_to_each_input() {
 #[test]
 fn ends_an_unfinished_line_before_the_next_input_in_a_range() {
     let dir = tempdir();
-    let files = files(dir.path(), &[("a.txt", "a1\na2"), ("b.txt", "b1\nb2\n")]);
+    let files = write_files(dir.path(), &[("a.txt", "a1\na2"), ("b.txt", "b1\nb2\n")]);
     hl().args(["-r", "2"])
         .args(&files)
         .assert()
@@ -110,7 +110,7 @@ fn applies_a_line_range_to_stdin() {
 #[test]
 fn highlights_a_line_range_as_part_of_the_whole_input() {
     let dir = tempdir();
-    let path = files(
+    let path = write_files(
         dir.path(),
         &[("comment.rs", "/*\nfn not_code() {}\n*/\nfn main() {}\n")],
     )
@@ -130,7 +130,7 @@ fn highlights_a_line_range_as_part_of_the_whole_input() {
 #[test]
 fn applies_a_line_range_without_highlighting() {
     let dir = tempdir();
-    let tabs = files(dir.path(), &[("tabs.rs", "fn a() {}\n\tb\nfn c() {}\n")]);
+    let tabs = write_files(dir.path(), &[("tabs.rs", "fn a() {}\n\tb\nfn c() {}\n")]);
     hl().args(["--color", "always", "-T", "-r", "2"])
         .args(&tabs)
         .assert()
@@ -141,7 +141,7 @@ fn applies_a_line_range_without_highlighting() {
         .assert()
         .success()
         .stdout("\tb\nfn c() {}\n");
-    let sjis = files(dir.path(), &[("sjis.txt", b"a\n\x82\xa0\nc\n")]);
+    let sjis = write_files(dir.path(), &[("sjis.txt", b"a\n\x82\xa0\nc\n")]);
     hl().args(["--color", "always", "-r", "2"])
         .args(&sjis)
         .assert()

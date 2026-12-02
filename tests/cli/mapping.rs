@@ -5,14 +5,14 @@
 
 use predicates::prelude::*;
 
-use crate::common::{colored, files, fixture, hl, hl_with_config, tempdir};
+use crate::common::{colored, fixture, hl, hl_with_config, tempdir, write_files};
 
 const INI_TEXT: &str = "[section]\nkey = value\n";
 
 #[test]
 fn maps_a_glob_to_a_language() {
     let dir = tempdir();
-    let file = files(dir.path(), &[("app.myconf", INI_TEXT)]);
+    let file = write_files(dir.path(), &[("app.myconf", INI_TEXT)]);
     let ini = colored(hl().args(["-l", "ini"]).args(&file));
     assert_ne!(colored(hl().args(&file)), ini);
     assert_eq!(
@@ -24,7 +24,7 @@ fn maps_a_glob_to_a_language() {
 #[test]
 fn language_option_beats_mapping() {
     let dir = tempdir();
-    let file = files(dir.path(), &[("main.rs", "fn main() {}\n")]);
+    let file = write_files(dir.path(), &[("main.rs", "fn main() {}\n")]);
     assert_eq!(
         colored(
             hl().args(["--map-syntax", "*.rs:Python", "-l", "rust"])
@@ -37,7 +37,7 @@ fn language_option_beats_mapping() {
 #[test]
 fn reads_mappings_from_the_config() {
     let dir = tempdir();
-    let created = files(
+    let created = write_files(
         dir.path(),
         &[
             ("app.myconf", INI_TEXT),
@@ -94,7 +94,7 @@ fn rejects_an_unknown_language_in_a_mapping() {
 #[test]
 fn warns_about_bad_config_mappings_and_keeps_the_rest() {
     let dir = tempdir();
-    let created = files(
+    let created = write_files(
         dir.path(),
         &[
             ("app.myconf", INI_TEXT),

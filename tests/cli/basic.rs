@@ -4,7 +4,7 @@ use std::fs;
 
 use predicates::prelude::*;
 
-use crate::common::{ESC, NOT_FOUND, colored, files, fixture, hl, tempdir};
+use crate::common::{ESC, NOT_FOUND, colored, fixture, hl, tempdir, write_files};
 
 #[test]
 fn passes_bytes_through_when_not_a_tty() {
@@ -36,7 +36,7 @@ fn never_colors_when_disabled() {
 #[test]
 fn reports_missing_file_and_continues() {
     let dir = tempdir();
-    let ok = files(dir.path(), &[("ok.txt", "hello\n")]);
+    let ok = write_files(dir.path(), &[("ok.txt", "hello\n")]);
     hl().arg(dir.path().join("missing.txt"))
         .args(&ok)
         .assert()
@@ -48,7 +48,7 @@ fn reports_missing_file_and_continues() {
 #[test]
 fn reports_a_directory_and_continues() {
     let dir = tempdir();
-    let ok = files(dir.path(), &[("ok.txt", "hello\n")]);
+    let ok = write_files(dir.path(), &[("ok.txt", "hello\n")]);
     let sub = dir.path().join("sub");
     std::fs::create_dir(&sub).unwrap();
     hl().arg(&sub)
@@ -73,7 +73,7 @@ fn reads_stdin() {
 fn highlights_stdin_with_explicit_language() {
     let source = "fn main() {}\n";
     let dir = tempdir();
-    let file = files(dir.path(), &[("main.rs", source)]);
+    let file = write_files(dir.path(), &[("main.rs", source)]);
     let expected = colored(hl().args(&file));
     let rust = colored(hl().args(["-l", "rust"]).write_stdin(source));
     assert_eq!(
@@ -100,7 +100,7 @@ fn rejects_unknown_language() {
 fn passes_binary_through_unhighlighted() {
     let dir = tempdir();
     let bytes = b"\x00\x01\x02hello\n\xff";
-    let bin = files(dir.path(), &[("data.bin", bytes)]);
+    let bin = write_files(dir.path(), &[("data.bin", bytes)]);
     hl().args(&bin).assert().success().stdout(&bytes[..]);
     // Only the control characters that act on the terminal are removed.
     hl().args(["--color", "always"])

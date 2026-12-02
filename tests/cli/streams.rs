@@ -6,7 +6,7 @@ use std::fs;
 
 use crate::common::raw_hl;
 #[cfg(unix)]
-use crate::common::{files, fixture, strip_sgr, tempdir};
+use crate::common::{fixture, strip_sgr, tempdir, write_files};
 
 #[cfg(target_os = "linux")]
 #[test]
@@ -107,7 +107,7 @@ fn keeps_the_exit_code_when_stderr_is_a_closed_pipe() {
 #[test]
 fn prints_the_input_when_warnings_cannot_be_written() {
     let dir = tempdir();
-    let config = files(dir.path(), &[("config.toml", "foo = 1\n")]);
+    let config = write_files(dir.path(), &[("config.toml", "foo = 1\n")]);
     let output = raw_hl(&["--theme", "nope", "--color=always"])
         .arg(fixture("sample.toml"))
         .env("HL_CONFIG", &config[0])

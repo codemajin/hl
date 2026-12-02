@@ -8,7 +8,7 @@ use std::{
 
 use predicates::prelude::*;
 
-use crate::common::{colored, files, fixture, has_csi, hl, stdout, strip_sgr, tempdir};
+use crate::common::{colored, fixture, has_csi, hl, stdout, strip_sgr, tempdir, write_files};
 
 /// A JS file with a short line, a `long`-byte line and another short line.
 /// Returns the path, the head that should stay highlighted and the tail
@@ -17,7 +17,7 @@ fn long_line_fixture(dir: &Path, name: &str, long: usize) -> (PathBuf, Vec<u8>, 
     let head = b"let a = 1;\n".to_vec();
     let mut tail = "x".repeat(long).into_bytes();
     tail.extend_from_slice(b"\nlet b = 2;\n");
-    let path = files(dir, &[(name, [head.as_slice(), &tail].concat())]).remove(0);
+    let path = write_files(dir, &[(name, [head.as_slice(), &tail].concat())]).remove(0);
     (path, head, tail)
 }
 
@@ -38,7 +38,7 @@ fn assert_plain_from_long_line(out: &[u8], head: &[u8], tail: &[u8]) {
 fn prints_large_file_without_highlighting() {
     let dir = tempdir();
     let content = "fn main() {}\n".repeat(100);
-    let path = files(dir.path(), &[("large.rs", &content)]);
+    let path = write_files(dir.path(), &[("large.rs", &content)]);
     hl().args(["--color", "always", "--max-size", "1K"])
         .args(&path)
         .assert()
@@ -129,7 +129,7 @@ fn keeps_numbering_and_squeezing_after_switching_to_plain() {
     let mut content = b"let a = 1;\n\n\n".to_vec();
     content.extend_from_slice("x".repeat(100).as_bytes());
     content.extend_from_slice(b"\n\n\nlet b = 2;\nno newline");
-    let files = files(dir.path(), &[("switch.js", content)]);
+    let files = write_files(dir.path(), &[("switch.js", content)]);
     for opts in [&["-n"][..], &["-b"], &["-s"], &["-sn"]] {
         let out = colored(
             hl().args(["--max-line-length", "64"])

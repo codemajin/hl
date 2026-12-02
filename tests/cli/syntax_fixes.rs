@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use crate::common::{files, has_csi, hl, strip_sgr, tempdir};
+use crate::common::{has_csi, hl, strip_sgr, tempdir, write_files};
 
 /// Runs `hl` on `input` with `args`, failing the test if it takes long or
 /// warns (as it does when a line takes longer than 3 seconds).
@@ -39,7 +39,7 @@ fn highlights_a_comment_after_an_expression_in_javascript() {
 #[test]
 fn highlights_a_comment_after_an_expression_in_a_javascript_file() {
     let dir = tempdir();
-    let file = files(dir.path(), &[("t.js", "x /*")]);
+    let file = write_files(dir.path(), &[("t.js", "x /*")]);
     let out = hl()
         .args(["--color", "always"])
         .args(&file)

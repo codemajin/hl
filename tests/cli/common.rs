@@ -85,7 +85,7 @@ pub fn tempdir() -> TempDir {
 
 /// Writes `files` (name, content) into `dir`, creating the directories in
 /// the names, and returns their paths.
-pub fn files<C: AsRef<[u8]>>(dir: &Path, files: &[(&str, C)]) -> Vec<PathBuf> {
+pub fn write_files<C: AsRef<[u8]>>(dir: &Path, files: &[(&str, C)]) -> Vec<PathBuf> {
     files
         .iter()
         .map(|(name, content)| {
@@ -112,7 +112,7 @@ pub fn fixture(name: &str) -> PathBuf {
 
 /// The five lines "1" to "5", in a file in `dir`.
 pub fn lines_fixture(dir: &Path) -> PathBuf {
-    files(dir, &[("lines.txt", "1\n2\n3\n4\n5\n")]).remove(0)
+    write_files(dir, &[("lines.txt", "1\n2\n3\n4\n5\n")]).remove(0)
 }
 
 /// The stdout of `cmd`, which must succeed.

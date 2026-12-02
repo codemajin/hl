@@ -1,6 +1,8 @@
 //! Inputs that are not UTF-8: legacy encodings, UTF-16 and the UTF-8 BOM.
 
-use crate::common::{colored, files, has_csi, hl, stdout, strip_sgr, tempdir, utf16_with_bom};
+use crate::common::{
+    colored, has_csi, hl, stdout, strip_sgr, tempdir, utf16_with_bom, write_files,
+};
 
 /// "// 日本語" in `Shift_JIS` and EUC-JP, which are not valid UTF-8.
 const SJIS_COMMENT: &[u8] = b"// \x93\xfa\x96\x7b\x8c\xea\n";
@@ -11,7 +13,7 @@ fn prints_non_utf8_files_unchanged() {
     for (name, comment) in [("sjis.rs", SJIS_COMMENT), ("eucjp.rs", EUC_JP_COMMENT)] {
         let dir = tempdir();
         let content = [comment, b"fn main() {}\n"].concat();
-        let path = files(dir.path(), &[(name, &content)]);
+        let path = write_files(dir.path(), &[(name, &content)]);
         hl().args(["--color", "always"])
             .args(&path)
             .assert()
@@ -27,7 +29,7 @@ fn stops_highlighting_at_a_non_utf8_line() {
     let mut content = "fn main() {}\n\n\n".repeat(1000).into_bytes();
     content.extend_from_slice(SJIS_COMMENT);
     content.extend_from_slice(b"\n\nfn after() {}\n");
-    let files = files(dir.path(), &[("late-sjis.rs", content)]);
+    let files = write_files(dir.path(), &[("late-sjis.rs", content)]);
     for opts in [&[][..], &["-n"], &["-sb"]] {
         let out = colored(hl().args(opts).args(&files));
         assert!(
@@ -51,14 +53,14 @@ fn highlights_utf16_as_utf8() {
     let text = "// 日本語 😀\nfn main() {}\n";
     for big_endian in [false, true] {
         let dir = tempdir();
-        let utf16 = files(
+        let utf16 = write_files(
             dir.path(),
             &[(
                 format!("utf16-{big_endian}.rs").as_str(),
                 utf16_with_bom(text, big_endian),
             )],
         );
-        let utf8 = files(
+        let utf8 = write_files(
             dir.path(),
             &[(format!("utf8-{big_endian}.rs").as_str(), text)],
         );
@@ -72,7 +74,7 @@ fn highlights_utf16_as_utf8() {
 fn passes_utf16_through_without_color() {
     let dir = tempdir();
     let content = utf16_with_bom("fn main() {}\n", false);
-    let path = files(dir.path(), &[("utf16-plain.rs", &content)]);
+    let path = write_files(dir.path(), &[("utf16-plain.rs", &content)]);
     hl().args(&path).assert().success().stdout(content);
 }
 
@@ -80,7 +82,7 @@ fn passes_utf16_through_without_color() {
 fn replaces_broken_utf16_with_replacement_characters() {
     let dir = tempdir();
     // "a", a lone high surrogate, "b", then an odd trailing byte.
-    let path = files(
+    let path = write_files(
         dir.path(),
         &[("broken-utf16.txt", b"\xff\xfea\x00\x00\xd8b\x00\n\x00x")],
     );
@@ -92,8 +94,8 @@ fn replaces_broken_utf16_with_replacement_characters() {
 fn keeps_utf8_bom_and_detects_the_shebang_after_it() {
     let dir = tempdir();
     let script = "#!/bin/sh\necho hi\n";
-    let plain = files(dir.path(), &[("script", script)]);
-    let with_bom = files(
+    let plain = write_files(dir.path(), &[("script", script)]);
+    let with_bom = write_files(
         dir.path(),
         &[("script-bom", [b"\xEF\xBB\xBF", script.as_bytes()].concat())],
     );
@@ -125,7 +127,7 @@ fn padded(offset: usize, tail: &[u8]) -> Vec<u8> {
 /// the first read gets the whole 8 KB.
 fn colored_file(content: &[u8]) -> Vec<u8> {
     let dir = tempdir();
-    let path = files(dir.path(), &[("peek.rs", content)]);
+    let path = write_files(dir.path(), &[("peek.rs", content)]);
     colored(hl().args(&path))
 }
 
@@ -157,7 +159,7 @@ fn highlights_a_character_cut_off_by_the_first_8_kb() {
 #[test]
 fn drops_the_utf8_bom_with_its_line() {
     let dir = tempdir();
-    let path = files(dir.path(), &[("bom.rs", "\u{FEFF}// one\nfn main() {}\n")]);
+    let path = write_files(dir.path(), &[("bom.rs", "\u{FEFF}// one\nfn main() {}\n")]);
     hl().args(["-r", "2:"])
         .args(&path)
         .assert()
@@ -173,11 +175,11 @@ fn applies_line_options_to_utf16_after_converting_it() {
     let text = "// one\nfn two() {}\nfn three() {}\nfn four() {}\n";
     for big_endian in [false, true] {
         let dir = tempdir();
-        let utf16 = files(
+        let utf16 = write_files(
             dir.path(),
             &[("utf16.rs", utf16_with_bom(text, big_endian))],
         );
-        let utf8 = files(dir.path(), &[("utf8.rs", text)]);
+        let utf8 = write_files(dir.path(), &[("utf8.rs", text)]);
         for opts in [
             &["-r", "2:3"][..],
             &["-H", "2"],
@@ -201,7 +203,7 @@ fn applies_line_options_to_utf16_after_converting_it() {
 #[test]
 fn prints_nothing_for_a_utf16_bom_alone() {
     let dir = tempdir();
-    let path = files(dir.path(), &[("bom-only.txt", b"\xFF\xFE")]);
+    let path = write_files(dir.path(), &[("bom-only.txt", b"\xFF\xFE")]);
     hl().args(["--color", "always"])
         .args(&path)
         .assert()
@@ -214,7 +216,7 @@ fn prints_utf32_unchanged_as_binary() {
     let dir = tempdir();
     // "a\n" in UTF-32LE with its BOM, which starts like the UTF-16LE BOM.
     let content = b"\xFF\xFE\x00\x00a\x00\x00\x00\n\x00\x00\x00";
-    let path = files(dir.path(), &[("utf32.txt", content)]);
+    let path = write_files(dir.path(), &[("utf32.txt", content)]);
     for opts in [&["--color", "always"][..], &["--strip-ansi", "always"]] {
         hl().args(opts)
             .args(&path)

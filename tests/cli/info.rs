@@ -2,7 +2,7 @@
 
 use predicates::prelude::*;
 
-use crate::common::{files, hl, hl_with_config, tempdir};
+use crate::common::{hl, hl_with_config, tempdir, write_files};
 
 #[test]
 fn lists_themes() {
@@ -44,7 +44,7 @@ fn rejects_unknown_shell() {
 #[test]
 fn prints_completions_ignoring_the_config() {
     let dir = tempdir();
-    let config = files(dir.path(), &[("config.toml", "theme = \"Nord\"\n")]);
+    let config = write_files(dir.path(), &[("config.toml", "theme = \"Nord\"\n")]);
     let expected = hl()
         .args(["--completions", "bash"])
         .assert()
@@ -64,7 +64,7 @@ fn prints_completions_ignoring_the_config() {
 #[test]
 fn prints_the_man_page_ignoring_the_config() {
     let dir = tempdir();
-    let config = files(dir.path(), &[("config.toml", "theme = \"Nord\"\n")]);
+    let config = write_files(dir.path(), &[("config.toml", "theme = \"Nord\"\n")]);
     hl_with_config(&config[0])
         .arg("--man")
         .assert()
@@ -78,7 +78,7 @@ fn prints_the_man_page_ignoring_the_config() {
 #[test]
 fn prints_help_with_config_defaults() {
     let dir = tempdir();
-    let config = files(dir.path(), &[("config.toml", "theme = \"Nord\"\n")]);
+    let config = write_files(dir.path(), &[("config.toml", "theme = \"Nord\"\n")]);
     hl_with_config(&config[0])
         .arg("--help")
         .assert()

@@ -5,13 +5,13 @@ use std::{fs, path::PathBuf};
 use predicates::prelude::*;
 
 use crate::common::{
-    NOT_FOUND, files, fixture, fixtures_dir, hl, stdout, strip_sgr, tempdir, utf16_with_bom,
+    NOT_FOUND, fixture, fixtures_dir, hl, stdout, strip_sgr, tempdir, utf16_with_bom, write_files,
 };
 
 #[test]
 fn prints_a_header_before_each_file() {
     let dir = tempdir();
-    let files = files(dir.path(), &[("a.txt", "one\ntwo\n"), ("b.txt", "three\n")]);
+    let files = write_files(dir.path(), &[("a.txt", "one\ntwo\n"), ("b.txt", "three\n")]);
     hl().arg("--header")
         .args(&files)
         .assert()
@@ -26,7 +26,7 @@ fn prints_a_header_before_each_file() {
 #[test]
 fn prints_a_header_for_stdin_as_standard_input() {
     let dir = tempdir();
-    let files = files(dir.path(), &[("a.txt", "one\n")]);
+    let files = write_files(dir.path(), &[("a.txt", "one\n")]);
     hl().args(["--header", "-"])
         .args(&files)
         .write_stdin("abc\n")
@@ -41,7 +41,7 @@ fn prints_a_header_for_stdin_as_standard_input() {
 #[test]
 fn numbers_lines_across_headers() {
     let dir = tempdir();
-    let files = files(dir.path(), &[("a.txt", "one\n\n"), ("b.txt", "two\n")]);
+    let files = write_files(dir.path(), &[("a.txt", "one\n\n"), ("b.txt", "two\n")]);
     hl().args(["--header", "-n"])
         .args(&files)
         .assert()
@@ -56,7 +56,7 @@ fn numbers_lines_across_headers() {
 #[test]
 fn starts_a_header_on_a_new_line() {
     let dir = tempdir();
-    let files = files(dir.path(), &[("a.txt", "one"), ("b.txt", "two\n")]);
+    let files = write_files(dir.path(), &[("a.txt", "one"), ("b.txt", "two\n")]);
     hl().args(["--header", "-n"])
         .args(&files)
         .assert()
@@ -77,7 +77,7 @@ fn header_output(opts: &[&str], files: &[PathBuf]) -> String {
 #[test]
 fn separates_files_the_same_way_in_every_mode() {
     let dir = tempdir();
-    let files = files(dir.path(), &[("a.txt", "x"), ("b.txt", "y\n")]);
+    let files = write_files(dir.path(), &[("a.txt", "x"), ("b.txt", "y\n")]);
     let (a, b) = (files[0].display(), files[1].display());
     let expected = format!("==> {a} <==\nx\n\n==> {b} <==\ny\n");
     for opts in [
@@ -97,7 +97,7 @@ fn separates_files_the_same_way_in_every_mode() {
 #[test]
 fn separates_utf16_files_with_an_unfinished_line() {
     let dir = tempdir();
-    let path = files(dir.path(), &[("utf16.txt", utf16_with_bom("x", false))]).remove(0);
+    let path = write_files(dir.path(), &[("utf16.txt", utf16_with_bom("x", false))]).remove(0);
     let files = [path.clone(), path];
     let name = files[0].display();
     let expected = format!("==> {name} <==\nx\n\n==> {name} <==\nx");
@@ -109,7 +109,7 @@ fn separates_utf16_files_with_an_unfinished_line() {
 #[test]
 fn does_not_squeeze_across_a_header() {
     let dir = tempdir();
-    let files = files(dir.path(), &[("a.txt", "one\n\n\n"), ("b.txt", "\ntwo\n")]);
+    let files = write_files(dir.path(), &[("a.txt", "one\n\n\n"), ("b.txt", "\ntwo\n")]);
     hl().args(["--header", "-s"])
         .args(&files)
         .assert()
@@ -124,7 +124,7 @@ fn does_not_squeeze_across_a_header() {
 #[test]
 fn prints_no_header_for_a_missing_file() {
     let dir = tempdir();
-    let files = files(dir.path(), &[("ok.txt", "hello\n")]);
+    let files = write_files(dir.path(), &[("ok.txt", "hello\n")]);
     hl().arg("--header")
         .arg(dir.path().join("missing.txt"))
         .args(&files)
@@ -138,7 +138,7 @@ fn prints_no_header_for_a_missing_file() {
 #[test]
 fn prints_no_header_for_a_directory() {
     let dir = tempdir();
-    let files = files(dir.path(), &[("ok.txt", "hello\n")]);
+    let files = write_files(dir.path(), &[("ok.txt", "hello\n")]);
     let sub = dir.path().join("sub");
     fs::create_dir(&sub).unwrap();
     hl().arg("--header")
