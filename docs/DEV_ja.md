@@ -34,7 +34,7 @@ cargo install cargo-deny --locked
 cargo deny check
 ```
 
-構文は two-face のものを使いますが、JavaScript 構文と Scala 構文だけは `build.rs` がビルド時に修正します（[動作の詳細](SPEC_ja.md#動作の詳細)を参照）。two-face の更新でどちらかの構文が変わり、修正を当てられなくなったときは、その構文の名前を出してビルドが失敗します。その場合は、two-face そのままの構文（たとえば `assets::bundled_syntaxes` が `two_face::syntax::extra_newlines()` を返すように変えたもの）で、JavaScript なら `printf 'x /*' | hl --color=always -l js`、Scala なら `printf ':a@<' | hl --color=always -l scala` がまだ止まるかを確かめてください。止まるなら `build.rs` の修正を直し、上流で直っていればその修正を削除します。
+構文は two-face のものを使いますが、Scala 構文だけは `build.rs` がビルド時に修正します（[動作の詳細](SPEC_ja.md#動作の詳細)を参照）。two-face の更新でScala 構文が変わり、修正を当てられなくなったときは、その構文の名前を出してビルドが失敗します。その場合は、two-face そのままの構文（たとえば `assets::bundled_syntaxes` が `two_face::syntax::extra_newlines()` を返すように変えたもの）で、`printf ':a@<' | hl --color=always -l scala` がまだ止まるかを確かめてください。止まるなら `build.rs` の修正を直し、上流で直っていればその修正を削除します。
 
 最小対応バージョン（MSRV、`Cargo.toml` の `rust-version`）は、依存の更新に必要なら上げてかまいません。ただし、最新の stable より 6 リリース以上古いバージョンまでにとどめます。脆弱性の修正を取り込むためなら、必ず上げます。そうした更新では、MSRV でテストする CI のジョブが失敗します。MSRV を上げるときは、`Cargo.toml` の `rust-version`、`.github/workflows/ci.yml` のマトリクス、README（「必要なもの」）とこのドキュメント（「ビルドとテスト」）のバージョン、`CHANGELOG.md` を一緒に更新してください。
 
