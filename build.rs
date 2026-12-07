@@ -1,25 +1,14 @@
-//! Bundles the syntaxes of two-face with fixes for hangs in JavaScript and
-//! Scala.
+//! Bundles the syntaxes of two-face with a fix for a hang in Scala.
 //!
-//! Both hang the same way: two contexts switch to each other with `set`
-//! without consuming anything, which syntect does not catch (it only stops
-//! a push followed by a pop that consume nothing), so it loops forever.
+//! A type looks ahead for `@` and an identifier to read an annotation, but
+//! the identifier may be an operator, while an annotation takes only an
+//! alphanumeric one. So on `A @> B` or `:a@<` nothing reads the `@`, and the
+//! type sets itself again without consuming anything. syntect does not catch
+//! that (it only stops a push followed by a pop that consume nothing), so it
+//! loops forever. The fix looks ahead for the identifiers an annotation takes
+//! only, so that `@>` is left to the rest of the syntax as an operator.
 //!
-//! In JavaScript, the end of an expression statement looks ahead for a line
-//! that ends with only blanks and comments, and for a line continuation such
-//! as a binary operator. The continuation also matches the `/` of a comment,
-//! so `x /*` sets one context after the other. HTML, Markdown and the other
-//! syntaxes that embed JavaScript hang the same way. The fix keeps the
-//! continuation from matching the start of a comment.
-//!
-//! In Scala, a type looks ahead for `@` and an identifier to read an
-//! annotation, but the identifier may be an operator, while an annotation
-//! takes only an alphanumeric one. So on `A @> B` or `:a@<` nothing reads
-//! the `@`, and the type sets itself again. The fix looks ahead for the
-//! identifiers an annotation takes only, so that `@>` is left to the rest
-//! of the syntax as an operator.
-//!
-//! Remove a fix once the definitions are fixed upstream.
+//! Remove the fix once the definition is fixed upstream.
 
 use std::{env, path::PathBuf};
 
@@ -30,14 +19,6 @@ use syntect::{
         syntax_definition::{MatchPattern, Pattern},
     },
 };
-
-/// The scope of the JavaScript syntax. CFML Script has the same lookahead
-/// but does not hang, so it is left alone.
-const JAVASCRIPT: &str = "source.js";
-/// The operators that continue an expression on the next line.
-const CONTINUATION: &str = r"[-+*/%><=&|^\[(;,.:?]";
-/// The same operators, without `/` that starts a comment.
-const FIXED_CONTINUATION: &str = r"(?:[-+*%><=&|^\[(;,.:?]|/(?![/*]))";
 
 /// The scope of the Scala syntax.
 const SCALA: &str = "source.scala";
@@ -55,24 +36,17 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
 
     let mut builder = SyntaxSetBuilder::new();
-    let (mut javascript, mut scala) = (0, 0);
+    let mut scala = 0;
     let definitions = two_face::syntax::extra_newlines()
         .into_builder()
         .syntaxes()
         .to_vec();
     for mut syntax in definitions {
-        match syntax.scope.build_string().as_str() {
-            JAVASCRIPT => javascript += fix_javascript(&mut syntax),
-            SCALA => scala += fix_scala(&mut syntax),
-            _ => {}
+        if syntax.scope.build_string() == SCALA {
+            scala += fix_scala(&mut syntax);
         }
         builder.add(syntax);
     }
-    assert!(
-        javascript > 0,
-        "the line continuation of two-face's JavaScript has changed: \
-         check whether `x /*` still hangs and update or remove build.rs"
-    );
     assert!(
         scala > 0,
         "the annotation lookahead of two-face's Scala has changed: \
@@ -95,20 +69,6 @@ fn match_patterns(syntax: &mut SyntaxDefinition) -> impl Iterator<Item = &mut Ma
                 Pattern::Include(_) => None,
             })
     })
-}
-
-/// Keeps the line continuation from matching the start of a comment, and
-/// returns how many patterns it changed.
-fn fix_javascript(syntax: &mut SyntaxDefinition) -> usize {
-    let mut fixed = 0;
-    for m in match_patterns(syntax) {
-        let regex = m.regex.regex_str();
-        if regex.contains(CONTINUATION) {
-            m.regex = Regex::new(regex.replace(CONTINUATION, FIXED_CONTINUATION));
-            fixed += 1;
-        }
-    }
-    fixed
 }
 
 /// Narrows the lookaheads for an annotation to the identifiers an

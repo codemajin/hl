@@ -34,7 +34,7 @@ cargo install cargo-deny --locked
 cargo deny check
 ```
 
-The syntaxes come from two-face, but `build.rs` fixes its JavaScript and Scala syntaxes at build time (see [Behavior details](SPEC.md#behavior-details)). If an update of two-face changes one of them so that its fix no longer applies, the build fails, naming the syntax. Then check whether `printf 'x /*' | hl --color=always -l js` (JavaScript) or `printf ':a@<' | hl --color=always -l scala` (Scala) still hangs with two-face's own syntaxes (for example by having `assets::bundled_syntaxes` return `two_face::syntax::extra_newlines()`), and update the fix in `build.rs`, or remove it once it is fixed upstream.
+The syntaxes come from two-face, but `build.rs` fixes its Scala syntax at build time (see [Behavior details](SPEC.md#behavior-details)). If an update of two-face changes it so that the fix no longer applies, the build fails, naming the syntax. Then check whether `printf ':a@<' | hl --color=always -l scala` still hangs with two-face's own syntaxes (for example by having `assets::bundled_syntaxes` return `two_face::syntax::extra_newlines()`), and update the fix in `build.rs`, or remove it once it is fixed upstream.
 
 The minimum supported Rust version (MSRV, `rust-version` in `Cargo.toml`) may be raised when an update needs it, to a version at least six releases behind the latest stable; to get a fix for a vulnerability, it is always raised. Such an update fails the CI job with the MSRV. When raising it, update `rust-version` in `Cargo.toml`, the matrix in `.github/workflows/ci.yml`, the version in the README (Requirements) and in this document (Building and testing) and `CHANGELOG.md` together.
 

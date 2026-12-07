@@ -43,7 +43,7 @@ flowchart TD
 | `src/print.rs` | 各入力の順次出力（ハイライトありかなしか）、ヘッダ、文字コードの扱い。警告は出さず、入力の問題（読めない、ハイライトをあきらめた）はコールバックに渡す。`print_all` は `PrintOutcome`（入力の失敗があったか、出力を中断させた書き込みエラー）を返す |
 | `src/stdout.rs` | 起動時に標準出力が閉じられていたかの判定（Unix では std が `/dev/null` で開き直す前に確かめ、Windows では標準出力のハンドルがあるかを確かめる）と、Windows のコンソールでのエスケープシーケンスの処理の有効化（Windows Terminal 以外の cmd.exe や PowerShell でも色が出るようにする）。`unsafe` なコードがあるのはこのモジュールだけ（[開発メモ](DEV_ja.md)を参照） |
 | `src/test_support.rs` | 単体テスト専用の補助。入力を指定したサイズずつ返し、指定した回の読み込みで `Interrupted` などのエラーを返すこともできるリーダー（`Chunked`）、そのサイズを作る proptest の strategy、syntect を無限ループさせる構文（`LOOPING_SYNTAX`）、YAML から構文を作る関数（`custom_syntax`）、一度だけ読み込む同梱の構文セット（`bundled_syntaxes`）、SGR シーケンスを取り除く関数（`strip_sgr`。閉じていないシーケンスがあれば panic する）、CSI シーケンスの始まりを含むかどうかを調べる関数（`has_csi`）、BOM を付けない UTF-16 への変換（`utf16`、`utf16_units`） |
-| `build.rs` | two-face の JavaScript 構文と Scala 構文の修正と、構文の同梱 |
+| `build.rs` | two-face の Scala 構文の修正と、構文の同梱 |
 
 ## モジュールの依存関係
 
@@ -157,6 +157,6 @@ flowchart TD
 - **モジュールは問題を出力せず、返す。** `highlight` と `print` は理由をコールバックに渡すか `PrintOutcome` で返します。`cli`、`config`、`assets` は `diag::Warning` をコールバックに渡すか、テーマを使えない理由を返します。警告にするかエラーにするかは `main.rs` が決め、stderr に書くのも `main.rs` だけです。たとえば見つからない言語は、`--map-syntax` ならエラー、設定ファイルなら警告です（`cli::Origin`）。
 - **引数はメソッドを通して読む。** `cli::Args` の生のフィールドは読まず、`numbering()`、`visibility()`、`limits()`、`should_color()`、`should_strip_escapes()` など、関連するオプションをまとめたメソッドを使います。「`-b` は `-n` より優先」「`-v` を指定すると色を付けない」といった決まりを 1 か所に書くためです。
 - **必要なものだけ読み込む。** 構文を読み込むのは、色を付けるときか言語を指定したときだけ（`Args::needs_syntaxes`）、テーマはハイライトするときだけです。パイプへの出力など、色を付けず言語も指定しない実行では、どちらも読み込みません。
-- **同梱の構文はビルド時に修正する。** `build.rs` が two-face の JavaScript 構文と Scala 構文を修正し、`assets::bundled_syntaxes` が埋め込む構文のセットを書き出します。two-face の更新で修正が当たらなくなったら、`build.rs` は構文の名前を出してビルドを失敗させます。無限ループする構文に気づかないまま出荷しないためです（[DEV_ja.md](DEV_ja.md#依存関係) を参照）。
+- **同梱の Scala 構文はビルド時に修正する。** `build.rs` が two-face の Scala 構文を修正し、`assets::bundled_syntaxes` が埋め込む構文のセットを書き出します。two-face の更新で修正が当たらなくなったら、`build.rs` は構文の名前を出してビルドを失敗させます。無限ループする構文に気づかないまま出荷しないためです（[DEV_ja.md](DEV_ja.md#依存関係) を参照）。
 - **ユーザー定義の構文のキャッシュは、古くなったことに気づける。** キャッシュのフィンガープリント（`assets::fingerprint`）には、`hl` のバージョン、同梱の構文のハッシュ、ユーザー定義の構文のパス・サイズ・更新日時が入っています。一致しないキャッシュは使わず、`hl --build-cache` の実行を促すメッセージを出します。
 - **閉じた標準出力は `main` より前に検出する。** Unix では、std が `main` の前に閉じた標準出力を `/dev/null` で開き直すので、そのままではエラーが隠れてしまいます。`src/stdout.rs` は、それより前にローダーが実行する関数で fd 1 を確かめます。Windows では標準出力のハンドルそのものを問い合わせます（詳しくはモジュールのドキュメントを参照）。
