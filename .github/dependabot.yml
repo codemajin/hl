@@ -11,6 +11,10 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # By default only the crates in Cargo.toml are updated; this adds the ones
+    # that come in through them, such as serde through syntect.
+    allow:
+      - dependency-type: all
     groups:
       cargo:
         update-types: [minor, patch]
