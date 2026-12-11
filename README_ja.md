@@ -27,8 +27,6 @@
 | --- | --- |
 | Linux x86_64 | `x86_64-unknown-linux-musl` |
 | Linux aarch64 | `aarch64-unknown-linux-musl` |
-| macOS Intel | `x86_64-apple-darwin` |
-| macOS Apple シリコン | `aarch64-apple-darwin` |
 | Windows x86_64 | `x86_64-pc-windows-msvc` |
 
 Linux 版は静的リンクなので、ディストリビューションを問わず動きます。ダウンロードして検証し、`~/.local/bin` にインストールする例です。
@@ -50,7 +48,7 @@ install "$NAME/hl" ~/.local/bin/hl
 
 `.sha256` で分かるのは、ダウンロードが壊れていないかどうかまでです。改ざんは見つけられません。チェックサムはアーカイブと同じ場所に置いてあるので、片方を差し替えられる人はもう片方も差し替えられるからです。`gh attestation verify`（[GitHub CLI](https://cli.github.com/) 2.49 以降）は、アーカイブに付いているビルドの来歴の構成証明（attestation）を検証します。このリポジトリのリリース用ワークフローでビルドされたものでなければ失敗します。構成証明は v0.3.0 から付いています。v0.2.0 以前にはチェックサムしかないので、その行は飛ばしてください。
 
-macOS では、Web ブラウザでダウンロードしたファイルに隔離属性が付き、Gatekeeper に実行を止められます。そのときは `xattr -d com.apple.quarantine ~/.local/bin/hl` で属性を外してください。`curl` でダウンロードした場合は付きません。
+macOS 向けのバイナリは v0.3.0 までで、以降のリリースにはありません。[ソースからビルド](#ソースから)することはできますが、macOS での動作テストは行っていません。
 
 アンインストールするときは、ファイルを削除します。
 

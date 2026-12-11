@@ -27,8 +27,6 @@ Each [release](https://github.com/codemajin/hl/releases) has binaries for these 
 | --- | --- |
 | Linux x86_64 | `x86_64-unknown-linux-musl` |
 | Linux aarch64 | `aarch64-unknown-linux-musl` |
-| macOS Intel | `x86_64-apple-darwin` |
-| macOS Apple silicon | `aarch64-apple-darwin` |
 | Windows x86_64 | `x86_64-pc-windows-msvc` |
 
 The Linux binaries are statically linked, so they run on any distribution. To download, verify and install one to `~/.local/bin`:
@@ -50,7 +48,7 @@ Make sure `~/.local/bin` is on your `PATH`. To update, run the same commands wit
 
 The `.sha256` check finds a broken download, but not a tampered one: the checksum is published next to the archive, so whoever could replace one could replace both. `gh attestation verify` ([GitHub CLI](https://cli.github.com/) 2.49 or later) checks the archive's build provenance attestation, and fails unless the archive was built from this repository by its release workflow. Releases have attestations starting with v0.3.0; v0.2.0 and earlier have only the checksums, so leave that line out for them.
 
-On macOS, a file downloaded with a web browser is quarantined and blocked by Gatekeeper. If that happens, remove the attribute with `xattr -d com.apple.quarantine ~/.local/bin/hl`. Files downloaded with `curl` are not affected.
+There are no binaries for macOS after v0.3.0. `hl` can still be [built from source](#from-source) there, but it is no longer tested on macOS.
 
 To uninstall, remove the binary:
 

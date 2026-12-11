@@ -62,15 +62,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        # As in ci.yml: ubuntu-24.04 and Homebrew's coreutils provide the GNU
-        # `cat` that one test compares `hl` with; Windows skips it.
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        # As in ci.yml: ubuntu-24.04 provides the GNU `cat` that one test
+        # compares `hl` with; Windows skips it.
+        os: [ubuntu-24.04, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: runner.os == 'macOS'
-        run: brew install coreutils
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
@@ -94,8 +92,7 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
 
-  # Generated once on Linux: the x86_64-apple-darwin binary is cross-compiled
-  # and can't run on its build machine, and the output is the same everywhere.
+  # Generated once on Linux, as the output is the same everywhere.
   assets:
     name: generate completions and man page
     needs: check
@@ -142,11 +139,6 @@ jobs:
             os: ubuntu-24.04
           - target: aarch64-unknown-linux-musl
             os: ubuntu-24.04-arm
-          # macos-latest runs on Apple silicon and cross-compiles for Intel.
-          - target: x86_64-apple-darwin
-            os: macos-latest
-          - target: aarch64-apple-darwin
-            os: macos-latest
           - target: x86_64-pc-windows-msvc
             os: windows-latest
     steps:
@@ -186,13 +178,7 @@ jobs:
             archive="$name.tar.gz"
             tar czf "$archive" "$name"
           fi
-          # Linux and Git Bash have sha256sum, macOS has shasum; the output
-          # is the same.
-          if command -v sha256sum > /dev/null; then
-            sha256sum "$archive" > "$archive.sha256"
-          else
-            shasum -a 256 "$archive" > "$archive.sha256"
-          fi
+          sha256sum "$archive" > "$archive.sha256"
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
       # The .sha256 sits next to the archive in the release, so whoever can
       # replace one can replace both: it finds a broken download, not a

@@ -63,18 +63,17 @@ jobs:
       matrix:
         # One test compares `hl` with GNU coreutils `cat` and is skipped
         # without it. ubuntu-24.04 still ships it as `cat` (later releases use
-        # uutils), and on macOS it is installed from Homebrew as `gcat`, so
-        # that the comparison runs on both. Windows has none, so it is
-        # skipped there.
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        # uutils). Windows has none, so it is skipped there.
+        #
+        # macOS is left out, here and in release.yml: GitHub often had no
+        # runner for it, which failed CI and would have blocked a release.
+        os: [ubuntu-24.04, windows-latest]
         # "1.88" is the MSRV; keep it in sync with `rust-version` in Cargo.toml.
         rust: [stable, "1.88"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: runner.os == 'macOS'
-        run: brew install coreutils
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: ${{ matrix.rust }}

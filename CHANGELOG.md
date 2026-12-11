@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Removed
+
+- Prebuilt binaries for macOS (x86_64 and aarch64), and the tests on macOS in CI: GitHub's macOS runners were often unavailable, which would have held up the releases for the other platforms. `hl` can still be built from source on macOS, but this is no longer tested.
+
 ## [0.3.0] - 2026-11-07
 
 ### Added
